@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interval Timer</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="container">
+        <h1>Interval Timer</h1>
+        
+        <div class="timer-display">
+            <div id="timer">00:00</div>
+            <div id="phase">Ready</div>
+        </div>
+        
+        <div class="controls">
+            <button id="startBtn">Start</button>
+            <button id="pauseBtn" disabled>Pause</button>
+            <button id="resetBtn">Reset</button>
+        </div>
+        
+        <div class="settings">
+            <h2>Timer Settings</h2>
+            <div class="setting-group">
+                <label for="preWorkout">Pre-workout Time (seconds):</label>
+                <input type="number" id="preWorkout" min="0" value="10">
+            </div>
+            <div class="setting-group">
+                <label for="workTime">Work Time (seconds):</label>
+                <input type="number" id="workTime" min="1" value="45">
+            </div>
+            <div class="setting-group">
+                <label for="restTime">Rest Time (seconds):</label>
+                <input type="number" id="restTime" min="1" value="30">
+            </div>
+            <div class="setting-group">
+                <label for="repetitions">Repetitions:</label>
+                <input type="number" id="repetitions" min="1" value="3">
+            </div>
+            <div class="setting-group">
+                <label>
+                    <input type="checkbox" id="beepSound" checked>
+                    Enable Beep Sound
+                </label>
+            </div>
+        </div>
+        
+        <div id="audioContainer" style="display: none;">
+            <!-- Audio elements will be inserted here -->
+        </div>
+    </div>
+    
+    <script src="script.js"></script>
+</body>
+</html>
