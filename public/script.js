@@ -8,8 +8,8 @@ class IntervalTimer {
         this.totalReps = 0;
         this.timerId = null;
         this.audioContext = null;
-        
-        // DOM elements
+        this.body = document.body;
+        this.container = document.querySelector('.container');
         this.timerDisplay = document.getElementById('timer');
         this.phaseDisplay = document.getElementById('phase');
         this.startBtn = document.getElementById('startBtn');
@@ -35,7 +35,7 @@ class IntervalTimer {
         // Create beep sound using Web Audio API
         this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
         
-        // Create a simple beep sound
+        // Create a beep sound (for countdown)
         this.createBeepSound = (frequency = 800, duration = 0.1) => {
             const oscillator = this.audioContext.createOscillator();
             const gainNode = this.audioContext.createGain();
@@ -51,11 +51,60 @@ class IntervalTimer {
             oscillator.start();
             oscillator.stop(this.audioContext.currentTime + duration);
         };
+        
+        // Create a gong sound (for phase start)
+        this.createGongSound = (frequency = 200, duration = 0.5) => {
+            const oscillator = this.audioContext.createOscillator();
+            const gainNode = this.audioContext.createGain();
+            
+            oscillator.connect(gainNode);
+            gainNode.connect(this.audioContext.destination);
+            
+            oscillator.frequency.value = frequency;
+            gainNode.gain.setValueAtTime(0, this.audioContext.currentTime);
+            gainNode.gain.linearRampToValueAtTime(0.3, this.audioContext.currentTime + 0.01);
+            gainNode.gain.exponentialRampToValueAtTime(0.001, this.audioContext.currentTime + duration);
+            
+            oscillator.start();
+            oscillator.stop(this.audioContext.currentTime + duration);
+        };
     }
     
     playBeep() {
         if (this.beepSoundCheckbox.checked && this.audioContext) {
-            this.createBeepSound();
+            // Louder beep sound
+            const oscillator = this.audioContext.createOscillator();
+            const gainNode = this.audioContext.createGain();
+            
+            oscillator.connect(gainNode);
+            gainNode.connect(this.audioContext.destination);
+            
+            oscillator.frequency.value = 1000; // Higher frequency
+            gainNode.gain.setValueAtTime(0, this.audioContext.currentTime);
+            gainNode.gain.linearRampToValueAtTime(0.8, this.audioContext.currentTime + 0.01); // Louder
+            gainNode.gain.exponentialRampToValueAtTime(0.001, this.audioContext.currentTime + 0.15); // Longer duration
+            
+            oscillator.start();
+            oscillator.stop(this.audioContext.currentTime + 0.15);
+        }
+    }
+    
+    playGong() {
+        if (this.beepSoundCheckbox.checked && this.audioContext) {
+            // Gong-like sound for phase start
+            const oscillator = this.audioContext.createOscillator();
+            const gainNode = this.audioContext.createGain();
+            
+            oscillator.connect(gainNode);
+            gainNode.connect(this.audioContext.destination);
+            
+            oscillator.frequency.value = 150; // Low frequency for gong
+            gainNode.gain.setValueAtTime(0, this.audioContext.currentTime);
+            gainNode.gain.linearRampToValueAtTime(0.6, this.audioContext.currentTime + 0.02);
+            gainNode.gain.exponentialRampToValueAtTime(0.001, this.audioContext.currentTime + 0.8); // Longer duration
+            
+            oscillator.start();
+            oscillator.stop(this.audioContext.currentTime + 0.8);
         }
     }
     
@@ -124,15 +173,36 @@ class IntervalTimer {
         this.phaseDisplay.textContent = phase;
         this.updateDisplay();
         
-        // Play beep at start of phase (except for pre-workout)
-        if (phase !== 'Pre-workout') {
-            this.playBeep();
+        // Update body class for background gradient
+        this.body.className = '';
+        if (phase === 'Work') {
+            this.body.classList.add('work-time');
+        } else if (phase === 'Rest') {
+            this.body.classList.add('rest-time');
+        } else if (phase === 'Pre-workout') {
+            // Keep the default purplish background for pre-workout
         }
         
-        // Start countdown
+        // Expand timer display when timer is running
+        if (this.isRunning && !this.isPaused) {
+            this.timerDisplay.classList.add('expanded');
+            this.container.classList.add('expanded');
+        }
+        
+        // Play gong at start of phase (except for pre-workout)
+        if (phase !== 'Pre-workout') {
+            this.playGong();
+        }
+        
+        // Start countdown with beep for last 5 seconds
         this.timerId = setInterval(() => {
             this.remainingTime--;
             this.updateDisplay();
+            
+            // Play beep every second for last 5 seconds
+            if (this.remainingTime <= 5 && this.remainingTime > 0) {
+                this.playBeep();
+            }
             
             if (this.remainingTime <= 0) {
                 clearInterval(this.timerId);
@@ -174,6 +244,10 @@ class IntervalTimer {
         this.startBtn.textContent = 'Resume';
         this.pauseBtn.disabled = true;
         
+        // Add pause background
+        this.body.className = '';
+        this.body.classList.add('pause-time');
+        
         if (this.timerId) {
             clearInterval(this.timerId);
             this.timerId = null;
@@ -181,6 +255,14 @@ class IntervalTimer {
     }
     
     resumeTimer() {
+        // Remove pause class when resuming
+        this.body.className = '';
+        if (this.currentPhase === 'Work') {
+            this.body.classList.add('work-time');
+        } else if (this.currentPhase === 'Rest') {
+            this.body.classList.add('rest-time');
+        }
+        
         this.timerId = setInterval(() => {
             this.remainingTime--;
             this.updateDisplay();
@@ -222,6 +304,11 @@ class IntervalTimer {
         this.phaseDisplay.textContent = 'Ready';
         this.timerDisplay.textContent = '00:00';
         this.remainingTime = 0;
+        
+        // Reset UI classes
+        this.timerDisplay.classList.remove('expanded');
+        this.container.classList.remove('expanded');
+        this.body.className = '';
     }
 }
 
