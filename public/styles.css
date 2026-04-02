@@ -32,6 +32,10 @@ body.pause-time {
     transition: all 0.3s ease;
 }
 
+.container.expanded {
+    max-width: 800px;
+}
+
 h1 {
     text-align: center;
     margin-bottom: 2rem;
@@ -51,10 +55,6 @@ h1 {
     transition: all 0.3s ease;
 }
 
-.timer-display.expanded {
-    padding: 3rem;
-}
-
 #timer {
     font-size: 4rem;
     font-weight: bold;
@@ -65,20 +65,12 @@ h1 {
     transition: font-size 0.3s ease;
 }
 
-#timer.expanded {
-    font-size: 8rem;
-}
-
 #phase {
     font-size: 1.5rem;
     color: #fff;
     text-transform: uppercase;
     letter-spacing: 1px;
     opacity: 0.9;
-}
-
-#phase.expanded {
-    font-size: 3rem;
 }
 
 #currentRep {
@@ -88,8 +80,21 @@ h1 {
     margin-top: 0.5rem;
 }
 
-#currentRep.expanded {
-    font-size: 2.4rem;
+
+.timer-display.expanded {
+    padding: 3rem;
+}
+
+.timer-display.expanded #timer {
+     font-size: 8rem;
+}
+
+.timer-display.expanded #phase {
+     font-size: 3rem;
+}
+
+.timer-display.expanded #currentRep {
+     font-size: 2.4rem;
 }
 
 .controls {

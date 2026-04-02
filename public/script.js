@@ -191,9 +191,6 @@ class IntervalTimer {
         // Expand timer display when timer is running
         if (this.isRunning && !this.isPaused) {
             this.timerDisplayContainer.classList.add('expanded');
-            this.timerDisplay.classList.add('expanded');
-            this.phaseDisplay.classList.add('expanded');
-            this.currentRepDisplay.classList.add('expanded');
             this.container.classList.add('expanded');
         }
 
@@ -320,9 +317,6 @@ class IntervalTimer {
         // Reset UI classes
         this.settingsContainer.classList.remove('hide');
         this.timerDisplayContainer.classList.remove('expanded');
-        this.timerDisplay.classList.remove('expanded');
-        this.phaseDisplay.classList.remove('expanded');
-        this.currentRepDisplay.classList.remove('expanded');
         this.container.classList.remove('expanded');
         this.body.className = '';
     }
