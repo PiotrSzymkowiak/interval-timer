@@ -161,7 +161,7 @@ class IntervalTimer {
         this.restTimeInput.disabled = true;
         this.repetitionsInput.disabled = true;
         this.beepSoundCheckbox.disabled = true;
-        this.settingsContainer.classList.add('hide');
+        this.container.classList.add('timer-running');
 
         // Start with pre-workout phase if set
         if (preWorkoutTime > 0) {
@@ -186,12 +186,6 @@ class IntervalTimer {
             this.body.classList.add('rest-time');
         } else if (phase === 'Pre-workout') {
             // Keep the default purplish background for pre-workout
-        }
-
-        // Expand timer display when timer is running
-        if (this.isRunning && !this.isPaused) {
-            this.timerDisplayContainer.classList.add('expanded');
-            this.container.classList.add('expanded');
         }
 
         // Play gong at start of phase (except for pre-workout)
@@ -315,9 +309,7 @@ class IntervalTimer {
         this.remainingTime = 0;
 
         // Reset UI classes
-        this.settingsContainer.classList.remove('hide');
-        this.timerDisplayContainer.classList.remove('expanded');
-        this.container.classList.remove('expanded');
+        this.container.classList.remove('timer-running');
         this.body.className = '';
     }
 }

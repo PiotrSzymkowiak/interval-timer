@@ -2,6 +2,9 @@
     margin: 0;
     padding: 0;
     box-sizing: border-box;
+    --anim-time: 1.0s;
+    --base-font-size: 1rem;
+    --running-scale: 3;
 }
 
 body {
@@ -14,26 +17,28 @@ body {
 }
 
 body.work-time {
-    background: linear-gradient(135deg, #ff416c 0%, #ff4b2b 100%);
+    background: linear-gradient(135deg, #2b0000 0%, #7a0000 100%);
 }
 
 body.rest-time {
-    background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+    background: linear-gradient(135deg, #000a2b, #0040a0);
 }
 
 body.pause-time {
-    background: linear-gradient(135deg, #E7CAA7 0%, #F6E9BD 100%);
+    background: linear-gradient(135deg, #2b1400, #7a3b00, #b36b00);
 }
 
 .container {
     max-width: 600px;
     margin: 2rem auto;
     padding: 0 1rem;
-    transition: all 0.3s ease;
+    transition: all var(--anim-time) ease;
+    font-size: var(--base-font-size);
 }
 
-.container.expanded {
+.container.timer-running {
     max-width: 1200px;
+    font-size: calc(var(--base-font-size) * var(--running-scale));
 }
 
 h1 {
@@ -45,28 +50,25 @@ h1 {
 
 .timer-display {
     text-align: center;
-    margin-bottom: 2rem;
-    padding: 2rem;
+    margin-bottom: 2em;
+    padding: 2em;
     background: rgba(255, 255, 255, 0.1);
     border-radius: 15px;
     box-shadow: 0 8px 32px rgba(0,0,0,0.2);
     backdrop-filter: blur(10px);
     border: 1px solid rgba(255, 255, 255, 0.2);
-    transition: all 0.3s ease;
 }
 
 #timer {
-    font-size: 4rem;
+    font-size: 4em;
     font-weight: bold;
     color: #fff;
-    margin-bottom: 0.5rem;
     font-family: 'Courier New', monospace;
     text-shadow: 0 2px 4px rgba(0,0,0,0.3);
-    transition: font-size 0.3s ease;
 }
 
 #phase {
-    font-size: 1.5rem;
+    font-size: 1.5em;
     color: #fff;
     text-transform: uppercase;
     letter-spacing: 1px;
@@ -74,27 +76,9 @@ h1 {
 }
 
 #currentRep {
-    font-size: 1.2rem;
+    font-size: 1.2em;
     color: #fff;
     opacity: 0.8;
-    margin-top: 0.5rem;
-}
-
-
-.timer-display.expanded {
-    padding: 3rem;
-}
-
-.timer-display.expanded #timer {
-     font-size: 12rem;
-}
-
-.timer-display.expanded #phase {
-     font-size: 6rem;
-}
-
-.timer-display.expanded #currentRep {
-     font-size: 4.8rem;
 }
 
 .controls {
@@ -106,12 +90,11 @@ button {
     background-color: rgba(255, 255, 255, 0.2);
     color: white;
     border: none;
-    padding: 0.75rem 1.5rem;
-    margin: 0 0.5rem;
+    padding: 0.75em 1.5em;
+    margin: 0 0.5em;
     border-radius: 50px;
     cursor: pointer;
-    font-size: 1rem;
-    transition: all 0.3s ease;
+    font-size: 1em;
     backdrop-filter: blur(5px);
     border: 1px solid rgba(255, 255, 255, 0.3);
 }
@@ -125,11 +108,6 @@ button:disabled {
     background-color: rgba(255, 255, 255, 0.1);
     cursor: not-allowed;
     transform: none;
-}
-
-.container.expanded button {
-    padding: 1.5rem 3rem;
-    font-size: 2rem;
 }
 
 #startBtn {
@@ -163,10 +141,14 @@ button:disabled {
     box-shadow: 0 8px 32px rgba(0,0,0,0.2);
     backdrop-filter: blur(10px);
     border: 1px solid rgba(255, 255, 255, 0.2);
+    opacity: 1;
+    visibility: visible;
+    transition: opacity var(--anim-time), visibility var(--anim-time);
 }
 
-.settings.hide {
-    display: none;
+.container.timer-running .settings {
+    opacity: 0;
+    visibility: hidden;
 }
 
 .setting-group {
