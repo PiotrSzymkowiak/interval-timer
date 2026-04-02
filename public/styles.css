@@ -53,7 +53,6 @@ h1 {
 
 .timer-display.expanded {
     padding: 3rem;
-    transform: scale(1.05);
 }
 
 #timer {
@@ -67,7 +66,7 @@ h1 {
 }
 
 #timer.expanded {
-    font-size: 6rem;
+    font-size: 8rem;
 }
 
 #phase {
@@ -76,6 +75,21 @@ h1 {
     text-transform: uppercase;
     letter-spacing: 1px;
     opacity: 0.9;
+}
+
+#phase.expanded {
+    font-size: 3rem;
+}
+
+#currentRep {
+    font-size: 1.2rem;
+    color: #fff;
+    opacity: 0.8;
+    margin-top: 0.5rem;
+}
+
+#currentRep.expanded {
+    font-size: 2.4rem;
 }
 
 .controls {
@@ -139,6 +153,10 @@ button:disabled {
     box-shadow: 0 8px 32px rgba(0,0,0,0.2);
     backdrop-filter: blur(10px);
     border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.settings.hide {
+    display: none;
 }
 
 .setting-group {

@@ -13,9 +13,9 @@ app.use(express.json());
 app.get('/api/config', (req, res) => {
   res.json({
     preWorkoutTime: 10,
-    workTime: 45,
-    restTime: 30,
-    repetitions: 3,
+    workTime: 90,
+    restTime: 20,
+    repetitions: 8,
     beepSound: true
   });
 });
