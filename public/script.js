@@ -84,11 +84,11 @@ class IntervalTimer {
 
             oscillator.frequency.value = 1000; // Higher frequency
             gainNode.gain.setValueAtTime(0, this.audioContext.currentTime);
-            gainNode.gain.linearRampToValueAtTime(0.8, this.audioContext.currentTime + 0.01); // Louder
-            gainNode.gain.exponentialRampToValueAtTime(0.001, this.audioContext.currentTime + 0.15); // Longer duration
+            gainNode.gain.linearRampToValueAtTime(1.5, this.audioContext.currentTime + 0.01); // Louder
+            gainNode.gain.exponentialRampToValueAtTime(0.001, this.audioContext.currentTime + 0.3); // Longer duration
 
             oscillator.start();
-            oscillator.stop(this.audioContext.currentTime + 0.15);
+            oscillator.stop(this.audioContext.currentTime + 0.3);
         }
     }
 
@@ -101,13 +101,13 @@ class IntervalTimer {
             oscillator.connect(gainNode);
             gainNode.connect(this.audioContext.destination);
 
-            oscillator.frequency.value = 150; // Low frequency for gong
+            oscillator.frequency.value = 250; // Low frequency for gong
             gainNode.gain.setValueAtTime(0, this.audioContext.currentTime);
-            gainNode.gain.linearRampToValueAtTime(0.6, this.audioContext.currentTime + 0.02);
-            gainNode.gain.exponentialRampToValueAtTime(0.001, this.audioContext.currentTime + 0.8); // Longer duration
+            gainNode.gain.linearRampToValueAtTime(1.0, this.audioContext.currentTime + 0.02);
+            gainNode.gain.exponentialRampToValueAtTime(0.001, this.audioContext.currentTime + 3.0); // Longer duration
 
             oscillator.start();
-            oscillator.stop(this.audioContext.currentTime + 0.8);
+            oscillator.stop(this.audioContext.currentTime + 3.0);
         }
     }
 
