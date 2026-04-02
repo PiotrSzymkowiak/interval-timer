@@ -33,7 +33,7 @@ body.pause-time {
 }
 
 .container.expanded {
-    max-width: 800px;
+    max-width: 1200px;
 }
 
 h1 {
@@ -86,15 +86,15 @@ h1 {
 }
 
 .timer-display.expanded #timer {
-     font-size: 8rem;
+     font-size: 12rem;
 }
 
 .timer-display.expanded #phase {
-     font-size: 3rem;
+     font-size: 6rem;
 }
 
 .timer-display.expanded #currentRep {
-     font-size: 2.4rem;
+     font-size: 4.8rem;
 }
 
 .controls {
@@ -125,6 +125,11 @@ button:disabled {
     background-color: rgba(255, 255, 255, 0.1);
     cursor: not-allowed;
     transform: none;
+}
+
+.container.expanded button {
+    padding: 1.5rem 3rem;
+    font-size: 2rem;
 }
 
 #startBtn {
