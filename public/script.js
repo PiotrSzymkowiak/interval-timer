@@ -204,8 +204,8 @@ class IntervalTimer {
             this.remainingTime--;
             this.updateDisplay();
 
-            // Play beep every second for last 5 seconds
-            if (this.remainingTime <= 5 && this.remainingTime > 0) {
+            // Play beep every second for last 3 seconds
+            if (this.remainingTime <= 3 && this.remainingTime > 0) {
                 this.playBeep();
             }
 
