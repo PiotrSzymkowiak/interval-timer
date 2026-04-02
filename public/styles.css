@@ -3,8 +3,8 @@
     padding: 0;
     box-sizing: border-box;
     --anim-time: 1.0s;
-    --base-font-size: 1rem;
-    --running-scale: 3;
+    --base-font-size: min(1.5vh, 1.5vw);
+    --running-scale: 2;
 }
 
 body {
@@ -29,7 +29,8 @@ body.pause-time {
 }
 
 .container {
-    max-width: 600px;
+    max-width: 40vw;
+    min-width: 400px;
     margin: 2rem auto;
     padding: 0 1rem;
     transition: all var(--anim-time) ease;
@@ -37,7 +38,7 @@ body.pause-time {
 }
 
 .container.timer-running {
-    max-width: 1200px;
+    max-width: 80vw;
     font-size: calc(var(--base-font-size) * var(--running-scale));
 }
 
@@ -148,7 +149,7 @@ button:disabled {
 
 .container.timer-running .settings {
     opacity: 0;
-    visibility: hidden;
+    visibility: collapse;
 }
 
 .setting-group {
