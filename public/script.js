@@ -3,6 +3,8 @@ class IntervalTimer {
         this.isRunning = false;
         this.isPaused = false;
         this.remainingTime = 0;
+        this.elapsedTotalTime = 0;
+        this.targetTotalTime = 0;
         this.currentPhase = '';
         this.currentRep = 0;
         this.totalReps = 0;
@@ -14,6 +16,7 @@ class IntervalTimer {
         this.timerDisplay = document.getElementById('timer');
         this.phaseDisplay = document.getElementById('phase');
         this.currentRepDisplay = document.getElementById('currentRep');
+        this.totalTimeDisplay = document.getElementById('totalTime');
         this.startBtn = document.getElementById('startBtn');
         this.pauseBtn = document.getElementById('pauseBtn');
         this.resetBtn = document.getElementById('resetBtn');
@@ -30,8 +33,16 @@ class IntervalTimer {
         this.pauseBtn.addEventListener('click', () => this.pause());
         this.resetBtn.addEventListener('click', () => this.reset());
 
+        this.preWorkoutInput.addEventListener('input', () => this.updateDisplay());
+        this.workTimeInput.addEventListener('input', () => this.updateDisplay());
+        this.restTimeInput.addEventListener('input', () => this.updateDisplay());
+        this.repetitionsInput.addEventListener('input', () => this.updateDisplay());
+
         // Initialize audio
         this.initAudio();
+
+        // Init total time for defaults
+        this.updateDisplay();
     }
 
     initAudio() {
@@ -117,8 +128,35 @@ class IntervalTimer {
         return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
     }
 
+     formatTimeWithHours(seconds) {
+        const hours = Math.floor(seconds / 3600);
+        const mins = Math.floor((seconds % 3600) / 60);
+        const secs = seconds % 60;
+        return `${hours.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+    }
+
+    getRepetitions() {
+        const repetitions = parseInt(this.repetitionsInput.value) || 1;
+        if(repetitions > 0 ) {
+            return repetitions;
+        } else {
+            return 1; // Default to 1 if invalid
+        }
+    }
+
+    loadTotalReps() {
+        const repetitions = this.getRepetitions();
+        if(repetitions > 0 &&repetitions != this.totalReps) {
+            this.totalReps = repetitions; 
+        }
+
+    }
     updateDisplay() {
+        this.loadTotalReps();
+
+        this.currentRepDisplay.textContent = this.totalReps > 0 ? `${this.currentRep + 1} / ${this.totalReps}` : '1 / X';
         this.timerDisplay.textContent = this.formatTime(this.remainingTime);
+        this.setTotalTimeDisplay();
     }
 
     start() {
@@ -128,9 +166,10 @@ class IntervalTimer {
         const preWorkoutTime = parseInt(this.preWorkoutInput.value) || 0;
         const workTime = parseInt(this.workTimeInput.value) || 0;
         const restTime = parseInt(this.restTimeInput.value) || 0;
-        const repetitions = parseInt(this.repetitionsInput.value) || 0;
 
-        if (workTime <= 0 || restTime <= 0 || repetitions <= 0) {
+        this.loadTotalReps();
+
+        if (workTime <= 0 || restTime <= 0 || this.totalReps <= 0) {
             alert('Please set valid values for work time, rest time, and repetitions');
             return;
         }
@@ -148,7 +187,6 @@ class IntervalTimer {
         this.isRunning = true;
         this.isPaused = false;
         this.currentRep = 0;
-        this.totalReps = repetitions;
 
         // Update UI
         this.startBtn.disabled = true
@@ -175,7 +213,6 @@ class IntervalTimer {
         this.currentPhase = phase;
         this.remainingTime = duration;
         this.phaseDisplay.textContent = phase;
-        this.currentRepDisplay.textContent = this.totalReps > 0 ? `${this.currentRep + 1} / ${this.totalReps}` : '';
         this.updateDisplay();
 
         // Update body class for background gradient
@@ -194,8 +231,13 @@ class IntervalTimer {
         }
 
         // Start countdown with beep for last 5 seconds
+        this.startInterval();      
+    }
+
+    startInterval() {
         this.timerId = setInterval(() => {
             this.remainingTime--;
+            this.elapsedTotalTime++;
             this.updateDisplay();
 
             // Play beep every second for last 3 seconds
@@ -204,24 +246,31 @@ class IntervalTimer {
             }
 
             if (this.remainingTime <= 0) {
-                clearInterval(this.timerId);
-                this.timerId = null;
+                this.clearInterval();
                 this.handlePhaseComplete();
             }
-        }, 1000);
+        }, 1000)
+    }
+
+    clearInterval() {
+        if(this.timerId) {
+            clearInterval(this.timerId);
+            this.timerId = null;
+        }
     }
 
     handlePhaseComplete() {
         if (this.currentPhase === 'Pre-workout') {
-            // After pre-workout, start work phase
             const workTime = parseInt(this.workTimeInput.value) || 0;
             this.startPhase('Work', workTime);
-        } else if (this.currentPhase === 'Work') {
+        } else if (this.currentPhase === 'Work') {           
+            const restTime = parseInt(this.restTimeInput.value) || 0;
+            this.startPhase('Rest', restTime);
+        } else if (this.currentPhase === 'Rest') {
             this.currentRep++;
             if (this.currentRep < this.totalReps) {
-                // More repetitions left, go to rest
-                const restTime = parseInt(this.restTimeInput.value) || 0;
-                this.startPhase('Rest', restTime);
+                const workTime = parseInt(this.workTimeInput.value) || 0;
+                this.startPhase('Work', workTime);
             } else {
                 // All repetitions complete
                 this.phaseDisplay.textContent = 'Workout Complete!';
@@ -229,10 +278,6 @@ class IntervalTimer {
                 this.playBeep(); // Double beep for completion
                 this.reset();
             }
-        } else if (this.currentPhase === 'Rest') {
-            // After rest, go back to work
-            const workTime = parseInt(this.workTimeInput.value) || 0;
-            this.startPhase('Work', workTime);
         }
     }
 
@@ -249,10 +294,7 @@ class IntervalTimer {
         this.body.className = '';
         this.body.classList.add('pause-time');
 
-        if (this.timerId) {
-            clearInterval(this.timerId);
-            this.timerId = null;
-        }
+        this.clearInterval();
     }
 
     resumeTimer() {
@@ -264,16 +306,7 @@ class IntervalTimer {
             this.body.classList.add('rest-time');
         }
 
-        this.timerId = setInterval(() => {
-            this.remainingTime--;
-            this.updateDisplay();
-
-            if (this.remainingTime <= 0) {
-                clearInterval(this.timerId);
-                this.timerId = null;
-                this.handlePhaseComplete();
-            }
-        }, 1000);
+        this.startInterval();
     }
 
     reset() {
@@ -285,10 +318,7 @@ class IntervalTimer {
         this.isRunning = false;
         this.isPaused = false;
 
-        if (this.timerId) {
-            clearInterval(this.timerId);
-            this.timerId = null;
-        }
+        this.clearInterval();
 
         // Re-enable inputs
         this.preWorkoutInput.disabled = false;
@@ -307,10 +337,31 @@ class IntervalTimer {
         this.timerDisplay.textContent = '00:00';
         this.currentRepDisplay.textContent = '1 / X';
         this.remainingTime = 0;
+        this.elapsedTotalTime = 0;
+        this.currentRep = 0;
 
         // Reset UI classes
         this.container.classList.remove('timer-running');
         this.body.className = '';
+
+        this.updateDisplay();
+    }
+
+    setTotalTimeDisplay() {
+        this.calculateTargetTotalTime();
+
+        this.formattedElapsedTotalTime = this.formatTimeWithHours(this.elapsedTotalTime);
+        this.formattedTargetTotalTime = this.formatTimeWithHours(this.targetTotalTime);
+        this.totalTimeDisplay.textContent = `Total: ${this.formattedElapsedTotalTime}/${this.formattedTargetTotalTime}`;
+    }
+
+    calculateTargetTotalTime() {
+        const preWorkoutTime = parseInt(this.preWorkoutInput.value) || 0;
+        const workTime = parseInt(this.workTimeInput.value) || 0;
+        const restTime = parseInt(this.restTimeInput.value) || 0;
+        const repetitions = this.getRepetitions();
+
+        this.targetTotalTime = preWorkoutTime + (workTime + restTime) * repetitions;
     }
 }
 
