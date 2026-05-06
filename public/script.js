@@ -33,59 +33,77 @@ class IntervalTimer {
         this.pauseBtn.addEventListener('click', () => this.pause());
         this.resetBtn.addEventListener('click', () => this.reset());
 
-        this.preWorkoutInput.addEventListener('input', () => this.updateDisplay());
-        this.workTimeInput.addEventListener('input', () => this.updateDisplay());
-        this.restTimeInput.addEventListener('input', () => this.updateDisplay());
-        this.repetitionsInput.addEventListener('input', () => this.updateDisplay());
+        this.preWorkoutInput.addEventListener('input', () => this.validateAndClampInput(this.preWorkoutInput));
+        this.workTimeInput.addEventListener('input', () => this.validateAndClampInput(this.workTimeInput, 1));
+        this.restTimeInput.addEventListener('input', () => this.validateAndClampInput(this.restTimeInput, 1));
+        this.repetitionsInput.addEventListener('input', () => this.validateAndClampInput(this.repetitionsInput, 1));
 
         // Initialize audio
         this.initAudio();
+
+        // Load saved config from server
+        this.loadConfig();
 
         // Init total time for defaults
         this.updateDisplay();
     }
 
+    validateAndClampInput(input, minValue = 0) {
+        const value = parseInt(input.value) || minValue;
+        const clampedValue = Math.max(minValue, value);
+        if (value !== clampedValue) {
+            input.value = clampedValue;
+        }
+        this.updateDisplay();
+    }
+
     initAudio() {
         // Create beep sound using Web Audio API
-        this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        // Note: AudioContext must be created after user gesture on mobile
+        this.audioContext = null;
+    }
 
-        // Create a beep sound (for countdown)
-        this.createBeepSound = (frequency = 800, duration = 0.1) => {
-            const oscillator = this.audioContext.createOscillator();
-            const gainNode = this.audioContext.createGain();
+    initAudioContext() {
+        if (!this.audioContext) {
+            this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        }
+    }
 
-            oscillator.connect(gainNode);
-            gainNode.connect(this.audioContext.destination);
+    createBeepSound(frequency = 800, duration = 0.1) {
+        const oscillator = this.audioContext.createOscillator();
+        const gainNode = this.audioContext.createGain();
 
-            oscillator.frequency.value = frequency;
-            gainNode.gain.setValueAtTime(0, this.audioContext.currentTime);
-            gainNode.gain.linearRampToValueAtTime(0.5, this.audioContext.currentTime + 0.01);
-            gainNode.gain.exponentialRampToValueAtTime(0.001, this.audioContext.currentTime + duration);
+        oscillator.connect(gainNode);
+        gainNode.connect(this.audioContext.destination);
 
-            oscillator.start();
-            oscillator.stop(this.audioContext.currentTime + duration);
-        };
+        oscillator.frequency.value = frequency;
+        gainNode.gain.setValueAtTime(0, this.audioContext.currentTime);
+        gainNode.gain.linearRampToValueAtTime(0.5, this.audioContext.currentTime + 0.01);
+        gainNode.gain.exponentialRampToValueAtTime(0.001, this.audioContext.currentTime + duration);
 
-        // Create a gong sound (for phase start)
-        this.createGongSound = (frequency = 200, duration = 0.5) => {
-            const oscillator = this.audioContext.createOscillator();
-            const gainNode = this.audioContext.createGain();
+        oscillator.start();
+        oscillator.stop(this.audioContext.currentTime + duration);
+    }
 
-            oscillator.connect(gainNode);
-            gainNode.connect(this.audioContext.destination);
+    createGongSound(frequency = 200, duration = 0.5) {
+        const oscillator = this.audioContext.createOscillator();
+        const gainNode = this.audioContext.createGain();
 
-            oscillator.frequency.value = frequency;
-            gainNode.gain.setValueAtTime(0, this.audioContext.currentTime);
-            gainNode.gain.linearRampToValueAtTime(0.3, this.audioContext.currentTime + 0.01);
-            gainNode.gain.exponentialRampToValueAtTime(0.001, this.audioContext.currentTime + duration);
+        oscillator.connect(gainNode);
+        gainNode.connect(this.audioContext.destination);
 
-            oscillator.start();
-            oscillator.stop(this.audioContext.currentTime + duration);
-        };
+        oscillator.frequency.value = frequency;
+        gainNode.gain.setValueAtTime(0, this.audioContext.currentTime);
+        gainNode.gain.linearRampToValueAtTime(0.3, this.audioContext.currentTime + 0.01);
+        gainNode.gain.exponentialRampToValueAtTime(0.001, this.audioContext.currentTime + duration);
+
+        oscillator.start();
+        oscillator.stop(this.audioContext.currentTime + duration);
     }
 
     playBeep() {
-        if (this.beepSoundCheckbox.checked && this.audioContext) {
+        if (this.beepSoundCheckbox.checked) {
+            this.initAudioContext();
             // Louder beep sound
             const oscillator = this.audioContext.createOscillator();
             const gainNode = this.audioContext.createGain();
@@ -104,7 +122,8 @@ class IntervalTimer {
     }
 
     playGong() {
-        if (this.beepSoundCheckbox.checked && this.audioContext) {
+        if (this.beepSoundCheckbox.checked) {
+            this.initAudioContext();
             // Gong-like sound for phase start
             const oscillator = this.audioContext.createOscillator();
             const gainNode = this.audioContext.createGain();
@@ -128,7 +147,7 @@ class IntervalTimer {
         return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
     }
 
-     formatTimeWithHours(seconds) {
+    formatTimeWithHours(seconds) {
         const hours = Math.floor(seconds / 3600);
         const mins = Math.floor((seconds % 3600) / 60);
         const secs = seconds % 60;
@@ -137,19 +156,11 @@ class IntervalTimer {
 
     getRepetitions() {
         const repetitions = parseInt(this.repetitionsInput.value) || 1;
-        if(repetitions > 0 ) {
-            return repetitions;
-        } else {
-            return 1; // Default to 1 if invalid
-        }
+        return Math.max(1, repetitions); // Ensure at least 1
     }
 
     loadTotalReps() {
-        const repetitions = this.getRepetitions();
-        if(repetitions > 0 &&repetitions != this.totalReps) {
-            this.totalReps = repetitions; 
-        }
-
+        this.totalReps = this.getRepetitions();
     }
     updateDisplay() {
         this.loadTotalReps();
@@ -189,7 +200,7 @@ class IntervalTimer {
         this.currentRep = 0;
 
         // Update UI
-        this.startBtn.disabled = true
+        this.startBtn.disabled = true;
         this.pauseBtn.disabled = false;
         this.resetBtn.disabled = false;
 
@@ -276,6 +287,7 @@ class IntervalTimer {
                 this.phaseDisplay.textContent = 'Workout Complete!';
                 this.playBeep();
                 this.playBeep(); // Double beep for completion
+                //this.saveConfig(); // Save config on completion --> AI generated, gonna allow user to save manually instead and remove this line later
                 this.reset();
             }
         }
@@ -330,7 +342,7 @@ class IntervalTimer {
 
     resetTimerUI() {
         this.startBtn.textContent = 'Start';
-        this.startBtn.disabled = false
+        this.startBtn.disabled = false;
         this.pauseBtn.disabled = true;
         this.resetBtn.disabled = false;
         this.phaseDisplay.textContent = 'Ready';
@@ -362,6 +374,41 @@ class IntervalTimer {
         const repetitions = this.getRepetitions();
 
         this.targetTotalTime = preWorkoutTime + (workTime + restTime) * repetitions;
+    }
+
+    async loadConfig() {
+        try {
+            const response = await fetch('/api/config');
+            if (response.ok) {
+                const config = await response.json();
+                this.preWorkoutInput.value = config.preWorkoutTime;
+                this.workTimeInput.value = config.workTime;
+                this.restTimeInput.value = config.restTime;
+                this.repetitionsInput.value = config.repetitions;
+                this.beepSoundCheckbox.checked = config.beepSound;
+                this.updateDisplay();
+            }
+        } catch (err) {
+            console.error('Failed to load config:', err);
+        }
+    }
+
+    async saveConfig() {
+        try {
+            await fetch('/api/config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    preWorkoutTime: parseInt(this.preWorkoutInput.value),
+                    workTime: parseInt(this.workTimeInput.value),
+                    restTime: parseInt(this.restTimeInput.value),
+                    repetitions: parseInt(this.repetitionsInput.value),
+                    beepSound: this.beepSoundCheckbox.checked
+                })
+            });
+        } catch (err) {
+            console.error('Failed to save config:', err);
+        }
     }
 }
 
