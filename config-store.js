@@ -217,11 +217,51 @@ function createConfigStore(configFile) {
     return { ok: true, status: 200, store };
   }
 
+  function renamePreset(oldName, newName) {
+    const oldCheck = validatePresetName(oldName);
+    const newCheck = validatePresetName(newName);
+    const errors = [];
+    if (!oldCheck.valid) errors.push(oldCheck.error);
+    if (!newCheck.valid) errors.push(newCheck.error);
+    if (errors.length > 0) {
+      return { ok: false, status: 400, errors };
+    }
+
+    const from = oldCheck.normalized;
+    const to = newCheck.normalized;
+
+    if (from === to) {
+      return { ok: false, status: 400, errors: ['New preset name must be different from the current name'] };
+    }
+
+    const store = loadStore();
+    if (!Object.prototype.hasOwnProperty.call(store.presets, from)) {
+      return { ok: false, status: 404, errors: [`Preset "${from}" not found`] };
+    }
+    if (Object.prototype.hasOwnProperty.call(store.presets, to)) {
+      return { ok: false, status: 409, errors: [`Preset "${to}" already exists`] };
+    }
+
+    // Preserve key order so the dropdown doesn't jump around
+    const renamedPresets = {};
+    for (const [key, value] of Object.entries(store.presets)) {
+      renamedPresets[key === from ? to : key] = value;
+    }
+
+    store.presets = renamedPresets;
+    if (store.activePreset === from) {
+      store.activePreset = to;
+    }
+    saveStore(store);
+    return { ok: true, status: 200, store };
+  }
+
   return {
     loadStore,
     savePreset,
     setActivePreset,
-    deletePreset
+    deletePreset,
+    renamePreset
   };
 }
 

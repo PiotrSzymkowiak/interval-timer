@@ -35,6 +35,7 @@ class IntervalTimer {
 
         this.presetSelect = document.getElementById('presetSelect');
         this.presetNameInput = document.getElementById('presetName');
+        this.renamePresetBtn = document.getElementById('renamePresetBtn');
         this.savePresetBtn = document.getElementById('savePresetBtn');
         this.deletePresetBtn = document.getElementById('deletePresetBtn');
         this.saveStatus = document.getElementById('saveStatus');
@@ -53,6 +54,8 @@ class IntervalTimer {
 
         // Bind preset listeners
         this.presetSelect.addEventListener('change', () => this.handlePresetSelect());
+        this.presetNameInput.addEventListener('input', () => this.updateRenameButtonState());
+        this.renamePresetBtn.addEventListener('click', () => this.renameSelectedPreset());
         this.savePresetBtn.addEventListener('click', () => this.saveCurrentPreset());
         this.deletePresetBtn.addEventListener('click', () => this.deleteSelectedPreset());
 
@@ -224,6 +227,13 @@ class IntervalTimer {
         this.presetNameInput.disabled = disabled;
         this.savePresetBtn.disabled = disabled;
         this.deletePresetBtn.disabled = disabled || Object.keys(this.presets).length <= 1;
+        this.updateRenameButtonState();
+    }
+
+    updateRenameButtonState() {
+        const selected = this.presetSelect.value;
+        const candidate = this.presetNameInput.value.trim();
+        this.renamePresetBtn.disabled = this.isRunning || !selected || !candidate || candidate === selected;
     }
 
     showSaveStatus(message, isError = false) {
@@ -238,7 +248,7 @@ class IntervalTimer {
         }, 4000);
     }
 
-    renderPresets(store) {
+    renderPresets(store, { applyActiveToForm = true } = {}) {
         this.presets = store.presets || {};
         this.activePreset = store.activePreset;
 
@@ -256,8 +266,9 @@ class IntervalTimer {
 
         this.presetNameInput.value = this.activePreset || '';
         this.deletePresetBtn.disabled = this.isRunning || names.length <= 1;
+        this.updateRenameButtonState();
 
-        if (this.activePreset && this.presets[this.activePreset]) {
+        if (applyActiveToForm && this.activePreset && this.presets[this.activePreset]) {
             this.applyWorkoutToForm(this.presets[this.activePreset]);
         }
     }
@@ -533,6 +544,7 @@ class IntervalTimer {
 
         this.activePreset = selected;
         this.presetNameInput.value = selected;
+        this.updateRenameButtonState();
         this.applyWorkoutToForm(this.presets[selected]);
 
         try {
@@ -578,6 +590,32 @@ class IntervalTimer {
         } catch (err) {
             console.error('Failed to save preset:', err);
             this.showSaveStatus('Failed to save preset.', true);
+        }
+    }
+
+    async renameSelectedPreset() {
+        const oldName = this.presetSelect.value;
+        const newName = this.presetNameInput.value.trim();
+        if (!oldName || !newName || oldName === newName) return;
+
+        try {
+            const response = await fetch(`/api/config/presets/${encodeURIComponent(oldName)}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ newName })
+            });
+            const data = await response.json();
+            if (!response.ok || !data.success) {
+                const msg = (data.errors && data.errors.join(', ')) || 'Failed to rename preset.';
+                this.showSaveStatus(msg, true);
+                return;
+            }
+            // Keep any unsaved form edits intact while updating the preset label
+            this.renderPresets(data, { applyActiveToForm: false });
+            this.showSaveStatus(`Renamed "${oldName}" to "${data.activePreset}".`);
+        } catch (err) {
+            console.error('Failed to rename preset:', err);
+            this.showSaveStatus('Failed to rename preset.', true);
         }
     }
 

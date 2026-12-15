@@ -139,12 +139,59 @@ test('Express preset API supports create, switch active, update, delete, and pro
     body = await res.json();
     assert.equal(body.activePreset, 'Default');
 
-    // Delete Tabata
-    res = await fetch(`${baseUrl}/api/config/presets/Tabata`, { method: 'DELETE' });
+    // Rename Tabata -> Tabata 20/10 (preserves values, keeps order)
+    res = await fetch(`${baseUrl}/api/config/presets/Tabata`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ newName: 'Tabata 20/10' })
+    });
     assert.equal(res.status, 200);
     body = await res.json();
-    assert.deepEqual(Object.keys(body.presets), ['Default']);
+    assert.deepEqual(Object.keys(body.presets), ['Default', 'Tabata 20/10']);
+    assert.equal(body.presets['Tabata 20/10'].workTime, 20);
     assert.equal(body.activePreset, 'Default');
+
+    // Rename active preset updates activePreset too
+    res = await fetch(`${baseUrl}/api/config/presets/Default`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ newName: 'Main Workout' })
+    });
+    assert.equal(res.status, 200);
+    body = await res.json();
+    assert.equal(body.activePreset, 'Main Workout');
+    assert.deepEqual(Object.keys(body.presets), ['Main Workout', 'Tabata 20/10']);
+
+    // Duplicate rename returns 409
+    res = await fetch(`${baseUrl}/api/config/presets/Main%20Workout`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ newName: 'Tabata 20/10' })
+    });
+    assert.equal(res.status, 409);
+
+    // Unchanged name returns 400
+    res = await fetch(`${baseUrl}/api/config/presets/Main%20Workout`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ newName: 'Main Workout' })
+    });
+    assert.equal(res.status, 400);
+
+    // Missing source preset returns 404
+    res = await fetch(`${baseUrl}/api/config/presets/DoesNotExist`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ newName: 'Anything' })
+    });
+    assert.equal(res.status, 404);
+
+    // Delete Tabata 20/10
+    res = await fetch(`${baseUrl}/api/config/presets/${encodeURIComponent('Tabata 20/10')}`, { method: 'DELETE' });
+    assert.equal(res.status, 200);
+    body = await res.json();
+    assert.deepEqual(Object.keys(body.presets), ['Main Workout']);
+    assert.equal(body.activePreset, 'Main Workout');
   } finally {
     await new Promise((resolve) => server.close(resolve));
     fs.rmSync(dir, { recursive: true, force: true });

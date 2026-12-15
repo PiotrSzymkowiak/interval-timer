@@ -47,6 +47,16 @@ function createApp(configFile = DEFAULT_CONFIG_FILE) {
     res.json({ success: true, ...result.store });
   });
 
+  // Rename a named preset
+  app.patch('/api/config/presets/:name', (req, res) => {
+    const { newName } = req.body || {};
+    const result = store.renamePreset(req.params.name, newName);
+    if (!result.ok) {
+      return res.status(result.status).json({ success: false, errors: result.errors });
+    }
+    res.json({ success: true, ...result.store });
+  });
+
   // Delete a named preset
   app.delete('/api/config/presets/:name', (req, res) => {
     const result = store.deletePreset(req.params.name);
