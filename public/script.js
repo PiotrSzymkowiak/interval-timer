@@ -2,217 +2,329 @@ class IntervalTimer {
     constructor() {
         this.isRunning = false;
         this.isPaused = false;
+        this.isCompleted = false;
         this.remainingTime = 0;
         this.elapsedTotalTime = 0;
+        this.completedPhaseSeconds = 0;
         this.targetTotalTime = 0;
-        this.currentPhase = '';
+        this.currentPhase = 'Ready';
+        this.currentPhaseDuration = 0;
+        this.phaseEndTime = null;
+        this.phaseRemainingMs = 0;
+        this.lastBeepSecond = null;
         this.currentRep = 0;
-        this.totalReps = 0;
+        this.totalReps = 8;
         this.timerId = null;
         this.audioContext = null;
+        this.wakeLock = null;
+        this.presets = {};
+        this.activePreset = 'Default';
+        this.saveStatusTimer = null;
+
         this.body = document.body;
         this.container = document.querySelector('.container');
-        this.timerDisplayContainer = document.querySelector('.timer-display');
         this.timerDisplay = document.getElementById('timer');
         this.phaseDisplay = document.getElementById('phase');
         this.currentRepDisplay = document.getElementById('currentRep');
         this.totalTimeDisplay = document.getElementById('totalTime');
+
         this.startBtn = document.getElementById('startBtn');
         this.pauseBtn = document.getElementById('pauseBtn');
         this.resetBtn = document.getElementById('resetBtn');
-        this.settingsContainer = document.querySelector('.settings');
+        this.muteBtn = document.getElementById('muteBtn');
+
+        this.presetSelect = document.getElementById('presetSelect');
+        this.presetNameInput = document.getElementById('presetName');
+        this.savePresetBtn = document.getElementById('savePresetBtn');
+        this.deletePresetBtn = document.getElementById('deletePresetBtn');
+        this.saveStatus = document.getElementById('saveStatus');
+
         this.preWorkoutInput = document.getElementById('preWorkout');
         this.workTimeInput = document.getElementById('workTime');
         this.restTimeInput = document.getElementById('restTime');
         this.repetitionsInput = document.getElementById('repetitions');
         this.beepSoundCheckbox = document.getElementById('beepSound');
-        this.audioContainer = document.getElementById('audioContainer');
 
-        // Bind event listeners
+        // Bind control listeners
         this.startBtn.addEventListener('click', () => this.start());
         this.pauseBtn.addEventListener('click', () => this.pause());
         this.resetBtn.addEventListener('click', () => this.reset());
+        this.muteBtn.addEventListener('click', () => this.toggleSound());
 
-        this.preWorkoutInput.addEventListener('input', () => this.validateAndClampInput(this.preWorkoutInput));
+        // Bind preset listeners
+        this.presetSelect.addEventListener('change', () => this.handlePresetSelect());
+        this.savePresetBtn.addEventListener('click', () => this.saveCurrentPreset());
+        this.deletePresetBtn.addEventListener('click', () => this.deleteSelectedPreset());
+
+        // Bind settings listeners
+        this.preWorkoutInput.addEventListener('input', () => this.validateAndClampInput(this.preWorkoutInput, 0));
         this.workTimeInput.addEventListener('input', () => this.validateAndClampInput(this.workTimeInput, 1));
         this.restTimeInput.addEventListener('input', () => this.validateAndClampInput(this.restTimeInput, 1));
         this.repetitionsInput.addEventListener('input', () => this.validateAndClampInput(this.repetitionsInput, 1));
+        this.beepSoundCheckbox.addEventListener('change', () => this.syncSoundUI());
 
-        // Initialize audio
-        this.initAudio();
+        // Bind keyboard shortcuts & visibility change for Wake Lock
+        document.addEventListener('keydown', (e) => this.handleKeydown(e));
+        document.addEventListener('visibilitychange', () => this.handleVisibilityChange());
 
-        // Load saved config from server
+        this.syncSoundUI();
         this.loadConfig();
-
-        // Init total time for defaults
         this.updateDisplay();
+    }
+
+    handleKeydown(event) {
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
+        const tag = event.target && event.target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (event.target && event.target.isContentEditable)) {
+            return;
+        }
+
+        if (event.code === 'Space') {
+            event.preventDefault();
+            if (this.isRunning && !this.isPaused) {
+                this.pause();
+            } else {
+                this.start();
+            }
+        } else if (event.code === 'KeyR') {
+            event.preventDefault();
+            this.reset();
+        } else if (event.code === 'KeyM') {
+            event.preventDefault();
+            this.toggleSound();
+        }
+    }
+
+    async handleVisibilityChange() {
+        if (document.visibilityState === 'visible' && this.isRunning && !this.isPaused) {
+            await this.requestWakeLock();
+            this.tick();
+        }
+    }
+
+    async requestWakeLock() {
+        if (!('wakeLock' in navigator) || this.wakeLock) return;
+        try {
+            this.wakeLock = await navigator.wakeLock.request('screen');
+            this.wakeLock.addEventListener('release', () => {
+                this.wakeLock = null;
+            });
+        } catch (err) {
+            // Ignore wake lock rejection (e.g., low battery or unsupported policy)
+        }
+    }
+
+    async releaseWakeLock() {
+        if (!this.wakeLock) return;
+        try {
+            await this.wakeLock.release();
+        } catch (err) {
+            // Ignore release errors
+        } finally {
+            this.wakeLock = null;
+        }
+    }
+
+    toggleSound() {
+        this.beepSoundCheckbox.checked = !this.beepSoundCheckbox.checked;
+        this.syncSoundUI();
+    }
+
+    syncSoundUI() {
+        const enabled = this.beepSoundCheckbox.checked;
+        this.muteBtn.textContent = enabled ? 'Sound: On' : 'Sound: Off';
+        this.muteBtn.setAttribute('aria-pressed', String(enabled));
+        this.muteBtn.classList.toggle('muted', !enabled);
     }
 
     validateAndClampInput(input, minValue = 0) {
-        const value = parseInt(input.value) || minValue;
-        const clampedValue = Math.max(minValue, value);
-        if (value !== clampedValue) {
-            input.value = clampedValue;
+        if (input.value === '') return;
+        const parsed = parseInt(input.value, 10);
+        if (Number.isNaN(parsed)) {
+            input.value = minValue;
+        } else if (parsed < minValue) {
+            input.value = minValue;
         }
         this.updateDisplay();
-    }
-
-    initAudio() {
-        // Create beep sound using Web Audio API
-        // Note: AudioContext must be created after user gesture on mobile
-        this.audioContext = null;
     }
 
     initAudioContext() {
         if (!this.audioContext) {
-            this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) {
+                this.audioContext = new AudioCtx();
+            }
+        }
+        if (this.audioContext && this.audioContext.state === 'suspended') {
+            this.audioContext.resume().catch(() => {});
         }
     }
 
-    createBeepSound(frequency = 800, duration = 0.1) {
+    scheduleTone({ frequency, peakGain, duration, startOffset = 0 }) {
+        if (!this.beepSoundCheckbox.checked) return;
+        this.initAudioContext();
+        if (!this.audioContext) return;
+
+        const now = this.audioContext.currentTime + startOffset;
+        const safeGain = Math.min(1.0, Math.max(0.01, peakGain));
         const oscillator = this.audioContext.createOscillator();
         const gainNode = this.audioContext.createGain();
 
         oscillator.connect(gainNode);
         gainNode.connect(this.audioContext.destination);
 
-        oscillator.frequency.value = frequency;
-        gainNode.gain.setValueAtTime(0, this.audioContext.currentTime);
-        gainNode.gain.linearRampToValueAtTime(0.5, this.audioContext.currentTime + 0.01);
-        gainNode.gain.exponentialRampToValueAtTime(0.001, this.audioContext.currentTime + duration);
+        oscillator.frequency.setValueAtTime(frequency, now);
+        gainNode.gain.setValueAtTime(0.0001, now);
+        gainNode.gain.linearRampToValueAtTime(safeGain, now + 0.015);
+        gainNode.gain.exponentialRampToValueAtTime(0.001, now + duration);
 
-        oscillator.start();
-        oscillator.stop(this.audioContext.currentTime + duration);
-    }
-
-    createGongSound(frequency = 200, duration = 0.5) {
-        const oscillator = this.audioContext.createOscillator();
-        const gainNode = this.audioContext.createGain();
-
-        oscillator.connect(gainNode);
-        gainNode.connect(this.audioContext.destination);
-
-        oscillator.frequency.value = frequency;
-        gainNode.gain.setValueAtTime(0, this.audioContext.currentTime);
-        gainNode.gain.linearRampToValueAtTime(0.3, this.audioContext.currentTime + 0.01);
-        gainNode.gain.exponentialRampToValueAtTime(0.001, this.audioContext.currentTime + duration);
-
-        oscillator.start();
-        oscillator.stop(this.audioContext.currentTime + duration);
+        oscillator.start(now);
+        oscillator.stop(now + duration + 0.02);
     }
 
     playBeep() {
-        if (this.beepSoundCheckbox.checked) {
-            this.initAudioContext();
-            // Louder beep sound
-            const oscillator = this.audioContext.createOscillator();
-            const gainNode = this.audioContext.createGain();
-
-            oscillator.connect(gainNode);
-            gainNode.connect(this.audioContext.destination);
-
-            oscillator.frequency.value = 1000; // Higher frequency
-            gainNode.gain.setValueAtTime(0, this.audioContext.currentTime);
-            gainNode.gain.linearRampToValueAtTime(1.5, this.audioContext.currentTime + 0.01); // Louder
-            gainNode.gain.exponentialRampToValueAtTime(0.001, this.audioContext.currentTime + 0.3); // Longer duration
-
-            oscillator.start();
-            oscillator.stop(this.audioContext.currentTime + 0.3);
-        }
+        this.scheduleTone({ frequency: 1000, peakGain: 0.85, duration: 0.25 });
     }
 
     playGong() {
-        if (this.beepSoundCheckbox.checked) {
-            this.initAudioContext();
-            // Gong-like sound for phase start
-            const oscillator = this.audioContext.createOscillator();
-            const gainNode = this.audioContext.createGain();
+        this.scheduleTone({ frequency: 250, peakGain: 0.85, duration: 2.5 });
+    }
 
-            oscillator.connect(gainNode);
-            gainNode.connect(this.audioContext.destination);
+    playCompletionDoubleBeep() {
+        this.scheduleTone({ frequency: 1000, peakGain: 0.85, duration: 0.22, startOffset: 0 });
+        this.scheduleTone({ frequency: 1200, peakGain: 0.85, duration: 0.35, startOffset: 0.32 });
+    }
 
-            oscillator.frequency.value = 250; // Low frequency for gong
-            gainNode.gain.setValueAtTime(0, this.audioContext.currentTime);
-            gainNode.gain.linearRampToValueAtTime(1.0, this.audioContext.currentTime + 0.02);
-            gainNode.gain.exponentialRampToValueAtTime(0.001, this.audioContext.currentTime + 3.0); // Longer duration
+    getFormConfig() {
+        return {
+            preWorkoutTime: Math.max(0, parseInt(this.preWorkoutInput.value, 10) || 0),
+            workTime: Math.max(1, parseInt(this.workTimeInput.value, 10) || 1),
+            restTime: Math.max(1, parseInt(this.restTimeInput.value, 10) || 1),
+            repetitions: Math.max(1, parseInt(this.repetitionsInput.value, 10) || 1),
+            beepSound: Boolean(this.beepSoundCheckbox.checked)
+        };
+    }
 
-            oscillator.start();
-            oscillator.stop(this.audioContext.currentTime + 3.0);
+    applyWorkoutToForm(config) {
+        this.preWorkoutInput.value = config.preWorkoutTime;
+        this.workTimeInput.value = config.workTime;
+        this.restTimeInput.value = config.restTime;
+        this.repetitionsInput.value = config.repetitions;
+        this.beepSoundCheckbox.checked = Boolean(config.beepSound);
+        this.syncSoundUI();
+        this.updateDisplay();
+    }
+
+    setSettingsDisabled(disabled) {
+        this.preWorkoutInput.disabled = disabled;
+        this.workTimeInput.disabled = disabled;
+        this.restTimeInput.disabled = disabled;
+        this.repetitionsInput.disabled = disabled;
+        this.presetSelect.disabled = disabled;
+        this.presetNameInput.disabled = disabled;
+        this.savePresetBtn.disabled = disabled;
+        this.deletePresetBtn.disabled = disabled || Object.keys(this.presets).length <= 1;
+    }
+
+    showSaveStatus(message, isError = false) {
+        if (this.saveStatusTimer) {
+            clearTimeout(this.saveStatusTimer);
+        }
+        this.saveStatus.textContent = message;
+        this.saveStatus.className = `save-status ${isError ? 'error' : 'success'}`;
+        this.saveStatusTimer = setTimeout(() => {
+            this.saveStatus.textContent = '';
+            this.saveStatus.className = 'save-status';
+        }, 4000);
+    }
+
+    renderPresets(store) {
+        this.presets = store.presets || {};
+        this.activePreset = store.activePreset;
+
+        const names = Object.keys(this.presets);
+        this.presetSelect.innerHTML = '';
+        for (const name of names) {
+            const option = document.createElement('option');
+            option.value = name;
+            option.textContent = name;
+            if (name === this.activePreset) {
+                option.selected = true;
+            }
+            this.presetSelect.appendChild(option);
+        }
+
+        this.presetNameInput.value = this.activePreset || '';
+        this.deletePresetBtn.disabled = this.isRunning || names.length <= 1;
+
+        if (this.activePreset && this.presets[this.activePreset]) {
+            this.applyWorkoutToForm(this.presets[this.activePreset]);
         }
     }
 
-    formatTime(seconds) {
-        const mins = Math.floor(seconds / 60);
-        const secs = seconds % 60;
-        return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-    }
-
-    formatTimeWithHours(seconds) {
-        const hours = Math.floor(seconds / 3600);
-        const mins = Math.floor((seconds % 3600) / 60);
-        const secs = seconds % 60;
-        return `${hours.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-    }
-
-    getRepetitions() {
-        const repetitions = parseInt(this.repetitionsInput.value) || 1;
-        return Math.max(1, repetitions); // Ensure at least 1
-    }
-
-    loadTotalReps() {
-        this.totalReps = this.getRepetitions();
-    }
     updateDisplay() {
-        this.loadTotalReps();
+        const cfg = this.getFormConfig();
+        this.totalReps = cfg.repetitions;
 
-        this.currentRepDisplay.textContent = this.totalReps > 0 ? `${this.currentRep + 1} / ${this.totalReps}` : '1 / X';
-        this.timerDisplay.textContent = this.formatTime(this.remainingTime);
-        this.setTotalTimeDisplay();
+        const displayedRep = this.isCompleted
+            ? this.totalReps
+            : Math.min(this.currentRep + 1, this.totalReps);
+        this.currentRepDisplay.textContent = `${displayedRep} / ${this.totalReps}`;
+        this.timerDisplay.textContent = TimerLogic.formatTime(this.remainingTime);
+        this.setTotalTimeDisplay(cfg);
+    }
+
+    setTotalTimeDisplay(cfg) {
+        this.targetTotalTime = TimerLogic.calculateTargetTotalTime(cfg);
+        const clampedElapsed = Math.min(this.elapsedTotalTime, this.targetTotalTime);
+        const formattedElapsed = TimerLogic.formatTimeWithHours(clampedElapsed);
+        const formattedTarget = TimerLogic.formatTimeWithHours(this.targetTotalTime);
+        this.totalTimeDisplay.textContent = `Total: ${formattedElapsed}/${formattedTarget}`;
     }
 
     start() {
         if (this.isRunning && !this.isPaused) return;
 
-        // Get settings from inputs
-        const preWorkoutTime = parseInt(this.preWorkoutInput.value) || 0;
-        const workTime = parseInt(this.workTimeInput.value) || 0;
-        const restTime = parseInt(this.restTimeInput.value) || 0;
+        // Unlock Web Audio on user gesture
+        this.initAudioContext();
 
-        this.loadTotalReps();
-
-        if (workTime <= 0 || restTime <= 0 || this.totalReps <= 0) {
-            alert('Please set valid values for work time, rest time, and repetitions');
-            return;
-        }
-
-        // If resuming from pause
+        // Resuming from pause
         if (this.isPaused) {
             this.isPaused = false;
-            this.startBtn.textContent = 'Pause';
+            this.startBtn.textContent = 'Start';
+            this.startBtn.disabled = true;
             this.pauseBtn.disabled = false;
             this.resumeTimer();
             return;
         }
 
-        // Starting fresh
+        const preWorkoutTime = parseInt(this.preWorkoutInput.value, 10) || 0;
+        const workTime = parseInt(this.workTimeInput.value, 10) || 0;
+        const restTime = parseInt(this.restTimeInput.value, 10) || 0;
+        const totalReps = parseInt(this.repetitionsInput.value, 10) || 0;
+
+        if (preWorkoutTime < 0 || workTime < 1 || restTime < 1 || totalReps < 1) {
+            this.showSaveStatus('Please set valid values for work time, rest time, and repetitions.', true);
+            return;
+        }
+
         this.isRunning = true;
         this.isPaused = false;
+        this.isCompleted = false;
         this.currentRep = 0;
+        this.totalReps = totalReps;
+        this.elapsedTotalTime = 0;
+        this.completedPhaseSeconds = 0;
 
-        // Update UI
+        this.startBtn.textContent = 'Start';
         this.startBtn.disabled = true;
         this.pauseBtn.disabled = false;
         this.resetBtn.disabled = false;
-
-        // Disable inputs during timer
-        this.preWorkoutInput.disabled = true;
-        this.workTimeInput.disabled = true;
-        this.restTimeInput.disabled = true;
-        this.repetitionsInput.disabled = true;
-        this.beepSoundCheckbox.disabled = true;
+        this.setSettingsDisabled(true);
         this.container.classList.add('timer-running');
 
-        // Start with pre-workout phase if set
+        this.requestWakeLock();
+
         if (preWorkoutTime > 0) {
             this.startPhase('Pre-workout', preWorkoutTime);
         } else {
@@ -220,104 +332,148 @@ class IntervalTimer {
         }
     }
 
-    startPhase(phase, duration) {
-        this.currentPhase = phase;
-        this.remainingTime = duration;
-        this.phaseDisplay.textContent = phase;
-        this.updateDisplay();
-
-        // Update body class for background gradient
+    applyPhaseBodyClass(phase) {
         this.body.className = '';
         if (phase === 'Work') {
             this.body.classList.add('work-time');
         } else if (phase === 'Rest') {
             this.body.classList.add('rest-time');
-        } else if (phase === 'Pre-workout') {
-            // Keep the default purplish background for pre-workout
+        } else if (phase === 'Workout Complete!') {
+            this.body.classList.add('complete-time');
         }
+    }
 
-        // Play gong at start of phase (except for pre-workout)
+    startPhase(phase, duration) {
+        this.currentPhase = phase;
+        this.currentPhaseDuration = duration;
+        this.remainingTime = duration;
+        this.phaseRemainingMs = duration * 1000;
+        this.phaseEndTime = Date.now() + this.phaseRemainingMs;
+        this.lastBeepSecond = null;
+
+        this.phaseDisplay.textContent = phase;
+        this.applyPhaseBodyClass(phase);
+        this.updateDisplay();
+
         if (phase !== 'Pre-workout') {
             this.playGong();
         }
 
-        // Start countdown with beep for last 5 seconds
-        this.startInterval();      
+        this.startInterval();
     }
 
     startInterval() {
-        this.timerId = setInterval(() => {
-            this.remainingTime--;
-            this.elapsedTotalTime++;
-            this.updateDisplay();
+        this.clearInterval();
+        this.timerId = setInterval(() => this.tick(), 200);
+    }
 
-            // Play beep every second for last 3 seconds
-            if (this.remainingTime <= 3 && this.remainingTime > 0) {
+    tick() {
+        if (!this.isRunning || this.isPaused || this.phaseEndTime === null) return;
+
+        const remainingMs = Math.max(0, this.phaseEndTime - Date.now());
+        this.phaseRemainingMs = remainingMs;
+
+        const nextRemainingSec = Math.ceil(remainingMs / 1000);
+        const phaseElapsedSec = Math.min(
+            this.currentPhaseDuration,
+            Math.floor((this.currentPhaseDuration * 1000 - remainingMs) / 1000)
+        );
+        this.elapsedTotalTime = this.completedPhaseSeconds + Math.max(0, phaseElapsedSec);
+
+        if (nextRemainingSec !== this.remainingTime) {
+            this.remainingTime = nextRemainingSec;
+            if (this.remainingTime <= 3 && this.remainingTime > 0 && this.lastBeepSecond !== this.remainingTime) {
+                this.lastBeepSecond = this.remainingTime;
                 this.playBeep();
             }
+        }
 
-            if (this.remainingTime <= 0) {
-                this.clearInterval();
-                this.handlePhaseComplete();
-            }
-        }, 1000)
+        this.updateDisplay();
+
+        if (remainingMs <= 0) {
+            this.clearInterval();
+            this.completedPhaseSeconds += this.currentPhaseDuration;
+            this.handlePhaseComplete();
+        }
     }
 
     clearInterval() {
-        if(this.timerId) {
+        if (this.timerId) {
             clearInterval(this.timerId);
             this.timerId = null;
         }
     }
 
     handlePhaseComplete() {
-        if (this.currentPhase === 'Pre-workout') {
-            const workTime = parseInt(this.workTimeInput.value) || 0;
-            this.startPhase('Work', workTime);
-        } else if (this.currentPhase === 'Work') {           
-            const restTime = parseInt(this.restTimeInput.value) || 0;
-            this.startPhase('Rest', restTime);
-        } else if (this.currentPhase === 'Rest') {
-            this.currentRep++;
-            if (this.currentRep < this.totalReps) {
-                const workTime = parseInt(this.workTimeInput.value) || 0;
-                this.startPhase('Work', workTime);
-            } else {
-                // All repetitions complete
-                this.phaseDisplay.textContent = 'Workout Complete!';
-                this.playBeep();
-                this.playBeep(); // Double beep for completion
-                //this.saveConfig(); // Save config on completion --> AI generated, gonna allow user to save manually instead and remove this line later
-                this.reset();
-            }
+        const cfg = this.getFormConfig();
+        const next = TimerLogic.getNextPhase({
+            currentPhase: this.currentPhase,
+            currentRep: this.currentRep,
+            totalReps: this.totalReps,
+            workTime: cfg.workTime,
+            restTime: cfg.restTime
+        });
+
+        this.currentRep = next.nextRep;
+
+        if (next.completed) {
+            this.completeWorkout();
+            return;
         }
+
+        this.startPhase(next.phase, next.duration);
+    }
+
+    completeWorkout() {
+        this.clearInterval();
+        this.releaseWakeLock();
+
+        this.isRunning = false;
+        this.isPaused = false;
+        this.isCompleted = true;
+        this.currentPhase = 'Workout Complete!';
+        this.remainingTime = 0;
+        this.phaseEndTime = null;
+        this.phaseRemainingMs = 0;
+        this.elapsedTotalTime = this.targetTotalTime;
+
+        this.phaseDisplay.textContent = 'Workout Complete!';
+        this.applyPhaseBodyClass('Workout Complete!');
+        this.container.classList.remove('timer-running');
+
+        this.startBtn.textContent = 'Start';
+        this.startBtn.disabled = false;
+        this.pauseBtn.disabled = true;
+        this.resetBtn.disabled = false;
+        this.setSettingsDisabled(false);
+
+        this.playCompletionDoubleBeep();
+        this.updateDisplay();
     }
 
     pause() {
         if (!this.isRunning || this.isPaused) return;
 
+        this.phaseRemainingMs = Math.max(0, this.phaseEndTime - Date.now());
+        this.phaseEndTime = null;
         this.isPaused = true;
+
         this.startBtn.textContent = 'Resume';
         this.startBtn.disabled = false;
         this.pauseBtn.disabled = true;
         this.resetBtn.disabled = false;
 
-        // Add pause background
         this.body.className = '';
         this.body.classList.add('pause-time');
 
         this.clearInterval();
+        this.releaseWakeLock();
     }
 
     resumeTimer() {
-        // Remove pause class when resuming
-        this.body.className = '';
-        if (this.currentPhase === 'Work') {
-            this.body.classList.add('work-time');
-        } else if (this.currentPhase === 'Rest') {
-            this.body.classList.add('rest-time');
-        }
-
+        this.phaseEndTime = Date.now() + this.phaseRemainingMs;
+        this.applyPhaseBodyClass(this.currentPhase);
+        this.requestWakeLock();
         this.startInterval();
     }
 
@@ -329,15 +485,14 @@ class IntervalTimer {
     stopTimer() {
         this.isRunning = false;
         this.isPaused = false;
+        this.isCompleted = false;
+        this.phaseEndTime = null;
+        this.phaseRemainingMs = 0;
+        this.lastBeepSecond = null;
 
         this.clearInterval();
-
-        // Re-enable inputs
-        this.preWorkoutInput.disabled = false;
-        this.workTimeInput.disabled = false;
-        this.restTimeInput.disabled = false;
-        this.repetitionsInput.disabled = false;
-        this.beepSoundCheckbox.disabled = false;
+        this.releaseWakeLock();
+        this.setSettingsDisabled(false);
     }
 
     resetTimerUI() {
@@ -345,69 +500,106 @@ class IntervalTimer {
         this.startBtn.disabled = false;
         this.pauseBtn.disabled = true;
         this.resetBtn.disabled = false;
+
+        this.currentPhase = 'Ready';
         this.phaseDisplay.textContent = 'Ready';
-        this.timerDisplay.textContent = '00:00';
-        this.currentRepDisplay.textContent = '1 / X';
         this.remainingTime = 0;
         this.elapsedTotalTime = 0;
+        this.completedPhaseSeconds = 0;
         this.currentRep = 0;
 
-        // Reset UI classes
         this.container.classList.remove('timer-running');
         this.body.className = '';
 
         this.updateDisplay();
     }
 
-    setTotalTimeDisplay() {
-        this.calculateTargetTotalTime();
-
-        this.formattedElapsedTotalTime = this.formatTimeWithHours(this.elapsedTotalTime);
-        this.formattedTargetTotalTime = this.formatTimeWithHours(this.targetTotalTime);
-        this.totalTimeDisplay.textContent = `Total: ${this.formattedElapsedTotalTime}/${this.formattedTargetTotalTime}`;
-    }
-
-    calculateTargetTotalTime() {
-        const preWorkoutTime = parseInt(this.preWorkoutInput.value) || 0;
-        const workTime = parseInt(this.workTimeInput.value) || 0;
-        const restTime = parseInt(this.restTimeInput.value) || 0;
-        const repetitions = this.getRepetitions();
-
-        this.targetTotalTime = preWorkoutTime + (workTime + restTime) * repetitions;
-    }
-
     async loadConfig() {
         try {
             const response = await fetch('/api/config');
             if (response.ok) {
-                const config = await response.json();
-                this.preWorkoutInput.value = config.preWorkoutTime;
-                this.workTimeInput.value = config.workTime;
-                this.restTimeInput.value = config.restTime;
-                this.repetitionsInput.value = config.repetitions;
-                this.beepSoundCheckbox.checked = config.beepSound;
-                this.updateDisplay();
+                const store = await response.json();
+                this.renderPresets(store);
             }
         } catch (err) {
             console.error('Failed to load config:', err);
+            this.showSaveStatus('Could not load saved presets from server.', true);
         }
     }
 
-    async saveConfig() {
+    async handlePresetSelect() {
+        const selected = this.presetSelect.value;
+        if (!selected || !this.presets[selected]) return;
+
+        this.activePreset = selected;
+        this.presetNameInput.value = selected;
+        this.applyWorkoutToForm(this.presets[selected]);
+
         try {
-            await fetch('/api/config', {
+            const response = await fetch('/api/config/active', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: selected })
+            });
+            if (response.ok) {
+                const store = await response.json();
+                this.presets = store.presets;
+                this.activePreset = store.activePreset;
+            }
+        } catch (err) {
+            console.error('Failed to update active preset:', err);
+        }
+    }
+
+    async saveCurrentPreset() {
+        const name = this.presetNameInput.value.trim();
+        if (!name) {
+            this.showSaveStatus('Please enter a preset name before saving.', true);
+            this.presetNameInput.focus();
+            return;
+        }
+
+        const config = this.getFormConfig();
+
+        try {
+            const response = await fetch('/api/config/presets', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    preWorkoutTime: parseInt(this.preWorkoutInput.value),
-                    workTime: parseInt(this.workTimeInput.value),
-                    restTime: parseInt(this.restTimeInput.value),
-                    repetitions: parseInt(this.repetitionsInput.value),
-                    beepSound: this.beepSoundCheckbox.checked
-                })
+                body: JSON.stringify({ name, config })
             });
+            const data = await response.json();
+            if (!response.ok || !data.success) {
+                const msg = (data.errors && data.errors.join(', ')) || 'Failed to save preset.';
+                this.showSaveStatus(msg, true);
+                return;
+            }
+            this.renderPresets(data);
+            this.showSaveStatus(`Saved "${data.activePreset}".`);
         } catch (err) {
-            console.error('Failed to save config:', err);
+            console.error('Failed to save preset:', err);
+            this.showSaveStatus('Failed to save preset.', true);
+        }
+    }
+
+    async deleteSelectedPreset() {
+        const name = this.presetSelect.value;
+        if (!name || Object.keys(this.presets).length <= 1) return;
+
+        try {
+            const response = await fetch(`/api/config/presets/${encodeURIComponent(name)}`, {
+                method: 'DELETE'
+            });
+            const data = await response.json();
+            if (!response.ok || !data.success) {
+                const msg = (data.errors && data.errors.join(', ')) || 'Failed to delete preset.';
+                this.showSaveStatus(msg, true);
+                return;
+            }
+            this.renderPresets(data);
+            this.showSaveStatus(`Deleted "${name}".`);
+        } catch (err) {
+            console.error('Failed to delete preset:', err);
+            this.showSaveStatus('Failed to delete preset.', true);
         }
     }
 }

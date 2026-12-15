@@ -2,9 +2,9 @@
     margin: 0;
     padding: 0;
     box-sizing: border-box;
-    --anim-time: 1.0s;
-    --base-font-size: min(1.5vh, 1.5vw);
-    --running-scale: 2;
+    --anim-time: 0.6s;
+    --base-font-size: clamp(14px, min(1.5vh, 1.5vw), 18px);
+    --running-scale: 1.8;
 }
 
 body {
@@ -28,31 +28,35 @@ body.pause-time {
     background: linear-gradient(135deg, #2b1400, #7a3b00, #b36b00);
 }
 
+body.complete-time {
+    background: linear-gradient(135deg, #0b3d20 0%, #1e8449 100%);
+}
+
 .container {
-    max-width: 40vw;
-    min-width: 400px;
+    width: 100%;
+    max-width: 560px;
     margin: 2rem auto;
     padding: 0 1rem;
-    transition: all var(--anim-time) ease;
+    transition: max-width var(--anim-time) ease, font-size var(--anim-time) ease;
     font-size: var(--base-font-size);
 }
 
 .container.timer-running {
-    max-width: 80vw;
+    max-width: min(92vw, 960px);
     font-size: calc(var(--base-font-size) * var(--running-scale));
 }
 
 h1 {
     text-align: center;
-    margin-bottom: 2rem;
+    margin-bottom: 1.5rem;
     color: #fff;
     text-shadow: 0 2px 4px rgba(0,0,0,0.3);
 }
 
 .timer-display {
     text-align: center;
-    margin-bottom: 2em;
-    padding: 2em;
+    margin-bottom: 1.5em;
+    padding: 1.75em 1.25em;
     background: rgba(255, 255, 255, 0.1);
     border-radius: 15px;
     box-shadow: 0 8px 32px rgba(0,0,0,0.2);
@@ -79,71 +83,90 @@ h1 {
 #currentRep {
     font-size: 1.2em;
     color: #fff;
-    opacity: 0.8;
+    opacity: 0.85;
 }
 
 #totalTime {
-    font-size: 2em;
+    font-size: 1.6em;
     color: #fff;
     opacity: 0.9;
 }
 
 .controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.6em;
+    margin-bottom: 0.75rem;
+}
+
+.shortcuts-hint {
     text-align: center;
-    margin-bottom: 2rem;
+    font-size: 0.85rem;
+    opacity: 0.75;
+    margin-bottom: 1.5rem;
 }
 
 button {
     background-color: rgba(255, 255, 255, 0.2);
     color: white;
-    border: none;
-    padding: 0.75em 1.5em;
-    margin: 0 0.5em;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    padding: 0.7em 1.35em;
     border-radius: 50px;
     cursor: pointer;
     font-size: 1em;
     backdrop-filter: blur(5px);
-    border: 1px solid rgba(255, 255, 255, 0.3);
+    transition: background-color 0.2s ease, transform 0.15s ease, opacity 0.2s ease;
 }
 
-button:hover {
+button:hover:not(:disabled) {
     background-color: rgba(255, 255, 255, 0.3);
     transform: translateY(-2px);
 }
 
 button:disabled {
-    background-color: rgba(255, 255, 255, 0.1);
+    background-color: rgba(255, 255, 255, 0.08);
+    opacity: 0.55;
     cursor: not-allowed;
     transform: none;
 }
 
-#startBtn {
-    background-color: rgba(39, 174, 96, 0.3);
+#startBtn,
+.primary-btn {
+    background-color: rgba(39, 174, 96, 0.35);
 }
 
-#startBtn:hover {
-    background-color: rgba(39, 174, 96, 0.4);
+#startBtn:hover:not(:disabled),
+.primary-btn:hover:not(:disabled) {
+    background-color: rgba(39, 174, 96, 0.5);
 }
 
 #pauseBtn {
-    background-color: rgba(243, 156, 18, 0.3);
+    background-color: rgba(243, 156, 18, 0.35);
 }
 
-#pauseBtn:hover {
-    background-color: rgba(243, 156, 18, 0.4);
+#pauseBtn:hover:not(:disabled) {
+    background-color: rgba(243, 156, 18, 0.5);
 }
 
-#resetBtn {
-    background-color: rgba(231, 76, 60, 0.3);
+#resetBtn,
+.danger-btn {
+    background-color: rgba(231, 76, 60, 0.35);
 }
 
-#resetBtn:hover {
-    background-color: rgba(231, 76, 60, 0.4);
+#resetBtn:hover:not(:disabled),
+.danger-btn:hover:not(:disabled) {
+    background-color: rgba(231, 76, 60, 0.5);
+}
+
+#muteBtn.muted {
+    background-color: rgba(0, 0, 0, 0.3);
+    opacity: 0.8;
 }
 
 .settings {
     background: rgba(255, 255, 255, 0.1);
-    padding: 2rem;
+    padding: 1.75rem;
     border-radius: 15px;
     box-shadow: 0 8px 32px rgba(0,0,0,0.2);
     backdrop-filter: blur(10px);
@@ -153,40 +176,78 @@ button:disabled {
     transition: opacity var(--anim-time), visibility var(--anim-time);
 }
 
+.settings h2 {
+    margin-bottom: 1.25rem;
+}
+
 .container.timer-running .settings {
     opacity: 0;
     visibility: collapse;
+    pointer-events: none;
 }
 
 .setting-group {
-    margin-bottom: 1.5rem;
+    margin-bottom: 1.25rem;
 }
 
 .setting-group label {
     display: block;
-    margin-bottom: 0.5rem;
+    margin-bottom: 0.45rem;
     font-weight: bold;
     color: #fff;
 }
 
-.setting-group input[type="number"] {
+.setting-group label.checkbox-label {
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+}
+
+.preset-row {
+    display: flex;
+    gap: 0.5rem;
+    align-items: stretch;
+}
+
+.preset-row select,
+.preset-row input[type="text"] {
+    flex: 1;
+    min-width: 0;
+}
+
+.preset-row button {
+    border-radius: 8px;
+    padding: 0.65rem 1rem;
+    font-size: 0.95rem;
+    white-space: nowrap;
+}
+
+.setting-group input[type="number"],
+.setting-group input[type="text"],
+.setting-group select {
     width: 100%;
-    padding: 0.75rem;
+    padding: 0.7rem 0.75rem;
     border: 1px solid rgba(255, 255, 255, 0.3);
-    border-radius: 5px;
+    border-radius: 6px;
     font-size: 1rem;
-    background: rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.12);
     color: #fff;
 }
 
-.setting-group input[type="number"]:focus {
+.setting-group select option {
+    background: #1f2440;
+    color: #fff;
+}
+
+.setting-group input:focus,
+.setting-group select:focus {
     outline: none;
-    border-color: rgba(255, 255, 255, 0.5);
+    border-color: rgba(255, 255, 255, 0.6);
     box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.2);
 }
 
-.setting-group input[type="number"]::placeholder {
-    color: rgba(255, 255, 255, 0.5);
+.setting-group input::placeholder {
+    color: rgba(255, 255, 255, 0.55);
 }
 
 .setting-group input[type="checkbox"] {
@@ -195,30 +256,56 @@ button:disabled {
     height: 1.2rem;
 }
 
-.setting-group label {
-    display: flex;
-    align-items: center;
-    cursor: pointer;
+.save-status {
+    min-height: 1.25rem;
+    margin-top: 0.4rem;
+    font-size: 0.9rem;
+    font-weight: 500;
 }
 
-@media (max-width: 480px) {
+.save-status.success {
+    color: #a8f5c2;
+}
+
+.save-status.error {
+    color: #ffb3b3;
+}
+
+@media (max-width: 520px) {
     .container {
         margin: 1rem auto;
-        padding: 0 0.5rem;
+        padding: 0 0.75rem;
     }
-    
+
+    .container.timer-running {
+        font-size: calc(var(--base-font-size) * 1.25);
+    }
+
     h1 {
-        font-size: 1.5rem;
+        font-size: 1.6rem;
+        margin-bottom: 1rem;
     }
-    
+
+    .timer-display {
+        padding: 1.25em 0.75em;
+    }
+
     #timer {
-        font-size: 3rem;
+        font-size: 3.2em;
     }
-    
-    #timer.expanded {
-        font-size: 4.5rem;
+
+    #totalTime {
+        font-size: 1.25em;
     }
-    
+
+    .settings {
+        padding: 1.25rem;
+    }
+
+    .preset-row {
+        flex-direction: column;
+    }
+
     .setting-group {
         margin-bottom: 1rem;
     }

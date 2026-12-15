@@ -1,96 +1,86 @@
 const express = require('express');
 const path = require('path');
-const fs = require('fs');
-const app = express();
-const PORT = process.env.PORT || 3000;
-const CONFIG_FILE = path.join(__dirname, 'config.json');
+const { createConfigStore } = require('./config-store');
 
-// Security headers middleware
-app.use((req, res, next) => {
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader('X-XSS-Protection', '1; mode=block');
-  next();
-});
+const DEFAULT_CONFIG_FILE = path.join(__dirname, 'config.json');
 
-// Serve static files from public directory
-app.use(express.static(path.join(__dirname, 'public')));
+function createApp(configFile = DEFAULT_CONFIG_FILE) {
+  const app = express();
+  const store = createConfigStore(configFile);
 
-// Parse JSON bodies with size limit
-app.use(express.json({ limit: '10kb' }));
+  // Security headers middleware
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('X-XSS-Protection', '1; mode=block');
+    next();
+  });
 
-// Load persisted config or return defaults
-function loadConfig() {
-  try {
-    if (fs.existsSync(CONFIG_FILE)) {
-      return JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+  // Serve static files from public directory
+  app.use(express.static(path.join(__dirname, 'public')));
+
+  // Parse JSON bodies with size limit
+  app.use(express.json({ limit: '10kb' }));
+
+  // Get all presets and active preset
+  app.get('/api/config', (req, res) => {
+    res.json(store.loadStore());
+  });
+
+  // Create or update a named preset and set it active
+  app.post('/api/config/presets', (req, res) => {
+    const { name, config } = req.body || {};
+    const result = store.savePreset(name, config);
+    if (!result.ok) {
+      return res.status(result.status).json({ success: false, errors: result.errors });
     }
-  } catch (err) {
-    console.error('Error loading config:', err);
-  }
-  return {
-    preWorkoutTime: 10,
-    workTime: 90,
-    restTime: 20,
-    repetitions: 8,
-    beepSound: true
-  };
+    res.json({ success: true, ...result.store });
+  });
+
+  // Switch active preset
+  app.put('/api/config/active', (req, res) => {
+    const { name } = req.body || {};
+    const result = store.setActivePreset(name);
+    if (!result.ok) {
+      return res.status(result.status).json({ success: false, errors: result.errors });
+    }
+    res.json({ success: true, ...result.store });
+  });
+
+  // Delete a named preset
+  app.delete('/api/config/presets/:name', (req, res) => {
+    const result = store.deletePreset(req.params.name);
+    if (!result.ok) {
+      return res.status(result.status).json({ success: false, errors: result.errors });
+    }
+    res.json({ success: true, ...result.store });
+  });
+
+  // Serve the main HTML file
+  app.get('/', (req, res) => {
+    res.sendFile(path.join(__dirname, 'public', 'index.html'));
+  });
+
+  // Error handling middleware
+  app.use((err, req, res, next) => {
+    if (err && err.type === 'entity.parse.failed') {
+      return res.status(400).json({ success: false, errors: ['Invalid JSON payload'] });
+    }
+    console.error(err.stack);
+    res.status(500).json({ success: false, error: 'Something went wrong!' });
+  });
+
+  return app;
 }
 
-// Save config to file
-function saveConfig(config) {
-  try {
-    fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
-    return true;
-  } catch (err) {
-    console.error('Error saving config:', err);
-    return false;
-  }
+const app = createApp();
+
+if (require.main === module) {
+  const PORT = process.env.PORT || 3000;
+  app.listen(PORT, () => {
+    console.log(`Interval Timer app listening on port ${PORT}`);
+    console.log(`Open http://localhost:${PORT} in your browser`);
+  });
 }
 
-// Validate config values
-function validateConfig(config) {
-  const errors = [];
-  if (config.preWorkoutTime < 0) errors.push('preWorkoutTime must be >= 0');
-  if (config.workTime < 1) errors.push('workTime must be >= 1');
-  if (config.restTime < 1) errors.push('restTime must be >= 1');
-  if (config.repetitions < 1) errors.push('repetitions must be >= 1');
-  return errors;
-}
-
-// API endpoint to get timer configuration
-app.get('/api/config', (req, res) => {
-  res.json(loadConfig());
-});
-
-// API endpoint to save timer configuration
-app.post('/api/config', (req, res) => {
-  const config = req.body;
-  const errors = validateConfig(config);
-  
-  if (errors.length > 0) {
-    return res.status(400).json({ success: false, errors });
-  }
-  
-  if (saveConfig(config)) {
-    res.json({ success: true, config });
-  } else {
-    res.status(500).json({ success: false, error: 'Failed to save config' });
-  }
-});
-
-// Serve the main HTML file
-app.get('/', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
-});
-
-// Error handling middleware
-app.use((err, req, res, next) => {
-  console.error(err.stack);
-  res.status(500).json({ error: 'Something went wrong!' });
-});
-
-app.listen(PORT, () => {
-  console.log(`Interval Timer app listening on port ${PORT}`);
-  console.log(`Open http://localhost:${PORT} in your browser`);
-});
+module.exports = { app, createApp };

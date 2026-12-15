@@ -9,22 +9,42 @@
 <body>
     <div class="container">
         <h1>Interval Timer</h1>
-        
+
         <div class="timer-display">
             <div id="phase">Ready</div>
-            <div id="currentRep">1 / X</div>
+            <div id="currentRep">1 / 8</div>
             <div id="timer">00:00</div>
-            <div id="totalTime">Total: 00:00:00</div>
+            <div id="totalTime">Total: 00:00:00/00:00:00</div>
         </div>
-        
+
         <div class="controls">
-            <button id="startBtn">Start</button>
-            <button id="pauseBtn" disabled>Pause</button>
-            <button id="resetBtn">Reset</button>
+            <button id="startBtn" type="button">Start</button>
+            <button id="pauseBtn" type="button" disabled>Pause</button>
+            <button id="resetBtn" type="button">Reset</button>
+            <button id="muteBtn" type="button" aria-pressed="true" title="Toggle sound (M)">Sound: On</button>
         </div>
-        
+        <div class="shortcuts-hint">Space: Start / Pause · R: Reset · M: Sound</div>
+
         <div class="settings">
             <h2>Timer Settings</h2>
+
+            <div class="setting-group">
+                <label for="presetSelect">Workout Preset:</label>
+                <div class="preset-row">
+                    <select id="presetSelect" aria-label="Select workout preset"></select>
+                    <button id="deletePresetBtn" type="button" class="danger-btn">Delete</button>
+                </div>
+            </div>
+
+            <div class="setting-group">
+                <label for="presetName">Preset Name:</label>
+                <div class="preset-row">
+                    <input type="text" id="presetName" maxlength="60" placeholder="e.g. Tabata, HIIT, Boxing" value="Default">
+                    <button id="savePresetBtn" type="button" class="primary-btn">Save Settings</button>
+                </div>
+                <div id="saveStatus" class="save-status" role="status" aria-live="polite"></div>
+            </div>
+
             <div class="setting-group">
                 <label for="preWorkout">Pre-workout Time (seconds):</label>
                 <input type="number" id="preWorkout" min="0" value="10">
@@ -42,18 +62,15 @@
                 <input type="number" id="repetitions" min="1" value="8">
             </div>
             <div class="setting-group">
-                <label>
+                <label class="checkbox-label">
                     <input type="checkbox" id="beepSound" checked>
                     Enable Beep Sound
                 </label>
             </div>
         </div>
-        
-        <div id="audioContainer" style="display: none;">
-            <!-- Audio elements will be inserted here -->
-        </div>
     </div>
-    
+
+    <script src="timer-logic.js"></script>
     <script src="script.js"></script>
 </body>
 </html>
