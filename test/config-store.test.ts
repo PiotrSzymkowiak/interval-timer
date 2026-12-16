@@ -1,12 +1,18 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { createConfigStore, validateWorkoutConfig, validatePresetName } = require('../config-store');
-const { createApp } = require('../server');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { AddressInfo } from 'node:net';
+import {
+  createConfigStore,
+  validatePresetName,
+  validateWorkoutConfig
+} from '../src/server/store/config-store.ts';
+import { createApp } from '../src/server/app.ts';
+import type { PresetStore } from '../src/shared/types.ts';
 
-function makeTempConfigPath() {
+function makeTempConfigPath(): { dir: string; file: string } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'interval-timer-test-'));
   return { dir, file: path.join(dir, 'config.json') };
 }
@@ -32,13 +38,15 @@ test('validateWorkoutConfig rejects invalid types and out-of-range values', () =
     extraIgnored: 'nope'
   });
   assert.equal(ok.valid, true);
-  assert.deepEqual(ok.normalized, {
-    preWorkoutTime: 10,
-    workTime: 90,
-    restTime: 20,
-    repetitions: 8,
-    beepSound: true
-  });
+  if (ok.valid) {
+    assert.deepEqual(ok.normalized, {
+      preWorkoutTime: 10,
+      workTime: 90,
+      restTime: 20,
+      repetitions: 8,
+      beepSound: true
+    });
+  }
 });
 
 test('validatePresetName rejects empty, oversized, and prototype-pollution names', () => {
@@ -75,8 +83,7 @@ test('auto-migrates legacy flat config.json into Default preset', () => {
       beepSound: false
     });
 
-    // Persisted file should now be in the migrated schema
-    const persisted = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const persisted = JSON.parse(fs.readFileSync(file, 'utf8')) as PresetStore;
     assert.equal(persisted.activePreset, 'Default');
     assert.ok(persisted.presets.Default);
   } finally {
@@ -84,19 +91,19 @@ test('auto-migrates legacy flat config.json into Default preset', () => {
   }
 });
 
-test('Express preset API supports create, switch active, update, delete, and protects last preset', async () => {
+test('Express preset API supports create, switch active, rename, delete, and protects last preset', async () => {
   const { dir, file } = makeTempConfigPath();
   const app = createApp(file);
-  const server = await new Promise((resolve) => {
+  const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
-  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const port = (server.address() as AddressInfo).port;
+  const baseUrl = `http://127.0.0.1:${port}`;
 
   try {
-    // Initial GET returns Default preset
     let res = await fetch(`${baseUrl}/api/config`);
     assert.equal(res.status, 200);
-    let body = await res.json();
+    let body = (await res.json()) as PresetStore;
     assert.equal(body.activePreset, 'Default');
     assert.deepEqual(Object.keys(body.presets), ['Default']);
 
@@ -125,7 +132,7 @@ test('Express preset API supports create, switch active, update, delete, and pro
       })
     });
     assert.equal(res.status, 200);
-    body = await res.json();
+    body = (await res.json()) as PresetStore;
     assert.equal(body.activePreset, 'Tabata');
     assert.deepEqual(Object.keys(body.presets).sort(), ['Default', 'Tabata']);
 
@@ -136,7 +143,7 @@ test('Express preset API supports create, switch active, update, delete, and pro
       body: JSON.stringify({ name: 'Default' })
     });
     assert.equal(res.status, 200);
-    body = await res.json();
+    body = (await res.json()) as PresetStore;
     assert.equal(body.activePreset, 'Default');
 
     // Rename Tabata -> Tabata 20/10 (preserves values, keeps order)
@@ -146,7 +153,7 @@ test('Express preset API supports create, switch active, update, delete, and pro
       body: JSON.stringify({ newName: 'Tabata 20/10' })
     });
     assert.equal(res.status, 200);
-    body = await res.json();
+    body = (await res.json()) as PresetStore;
     assert.deepEqual(Object.keys(body.presets), ['Default', 'Tabata 20/10']);
     assert.equal(body.presets['Tabata 20/10'].workTime, 20);
     assert.equal(body.activePreset, 'Default');
@@ -158,7 +165,7 @@ test('Express preset API supports create, switch active, update, delete, and pro
       body: JSON.stringify({ newName: 'Main Workout' })
     });
     assert.equal(res.status, 200);
-    body = await res.json();
+    body = (await res.json()) as PresetStore;
     assert.equal(body.activePreset, 'Main Workout');
     assert.deepEqual(Object.keys(body.presets), ['Main Workout', 'Tabata 20/10']);
 
@@ -187,13 +194,15 @@ test('Express preset API supports create, switch active, update, delete, and pro
     assert.equal(res.status, 404);
 
     // Delete Tabata 20/10
-    res = await fetch(`${baseUrl}/api/config/presets/${encodeURIComponent('Tabata 20/10')}`, { method: 'DELETE' });
+    res = await fetch(`${baseUrl}/api/config/presets/${encodeURIComponent('Tabata 20/10')}`, {
+      method: 'DELETE'
+    });
     assert.equal(res.status, 200);
-    body = await res.json();
+    body = (await res.json()) as PresetStore;
     assert.deepEqual(Object.keys(body.presets), ['Main Workout']);
     assert.equal(body.activePreset, 'Main Workout');
   } finally {
-    await new Promise((resolve) => server.close(resolve));
+    await new Promise<void>((resolve) => server.close(() => resolve()));
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

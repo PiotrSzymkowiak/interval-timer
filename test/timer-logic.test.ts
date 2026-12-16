@@ -1,10 +1,15 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const TimerLogic = require('../public/timer-logic');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  calculateTargetTotalTime,
+  formatTime,
+  formatTimeWithHours,
+  getNextPhase
+} from '../src/shared/timer-logic.ts';
 
 test('calculateTargetTotalTime excludes trailing rest after final work rep', () => {
   assert.equal(
-    TimerLogic.calculateTargetTotalTime({
+    calculateTargetTotalTime({
       preWorkoutTime: 10,
       workTime: 90,
       restTime: 20,
@@ -15,7 +20,7 @@ test('calculateTargetTotalTime excludes trailing rest after final work rep', () 
 
   // Single rep should have zero rest time
   assert.equal(
-    TimerLogic.calculateTargetTotalTime({
+    calculateTargetTotalTime({
       preWorkoutTime: 5,
       workTime: 30,
       restTime: 15,
@@ -26,8 +31,7 @@ test('calculateTargetTotalTime excludes trailing rest after final work rep', () 
 });
 
 test('getNextPhase completes immediately after final work rep without trailing rest', () => {
-  // Pre-workout -> Work (rep 0)
-  const step1 = TimerLogic.getNextPhase({
+  const step1 = getNextPhase({
     currentPhase: 'Pre-workout',
     currentRep: 0,
     totalReps: 2,
@@ -36,8 +40,7 @@ test('getNextPhase completes immediately after final work rep without trailing r
   });
   assert.deepEqual(step1, { phase: 'Work', duration: 30, nextRep: 0, completed: false });
 
-  // Work (rep 0 of 2) -> Rest (rep 0)
-  const step2 = TimerLogic.getNextPhase({
+  const step2 = getNextPhase({
     currentPhase: 'Work',
     currentRep: 0,
     totalReps: 2,
@@ -46,8 +49,7 @@ test('getNextPhase completes immediately after final work rep without trailing r
   });
   assert.deepEqual(step2, { phase: 'Rest', duration: 10, nextRep: 0, completed: false });
 
-  // Rest (rep 0 of 2) -> Work (rep 1)
-  const step3 = TimerLogic.getNextPhase({
+  const step3 = getNextPhase({
     currentPhase: 'Rest',
     currentRep: 0,
     totalReps: 2,
@@ -56,8 +58,7 @@ test('getNextPhase completes immediately after final work rep without trailing r
   });
   assert.deepEqual(step3, { phase: 'Work', duration: 30, nextRep: 1, completed: false });
 
-  // Final Work (rep 1 of 2) -> Workout Complete!
-  const step4 = TimerLogic.getNextPhase({
+  const step4 = getNextPhase({
     currentPhase: 'Work',
     currentRep: 1,
     totalReps: 2,
@@ -68,9 +69,9 @@ test('getNextPhase completes immediately after final work rep without trailing r
 });
 
 test('formatTime and formatTimeWithHours format and clamp values safely', () => {
-  assert.equal(TimerLogic.formatTime(0), '00:00');
-  assert.equal(TimerLogic.formatTime(-5), '00:00');
-  assert.equal(TimerLogic.formatTime(95), '01:35');
-  assert.equal(TimerLogic.formatTimeWithHours(3661), '01:01:01');
-  assert.equal(TimerLogic.formatTimeWithHours(-10), '00:00:00');
+  assert.equal(formatTime(0), '00:00');
+  assert.equal(formatTime(-5), '00:00');
+  assert.equal(formatTime(95), '01:35');
+  assert.equal(formatTimeWithHours(3661), '01:01:01');
+  assert.equal(formatTimeWithHours(-10), '00:00:00');
 });

@@ -2,3 +2,7 @@
 
 # config save file
 config.json
+
+# generated client bundle
+public/app.js
+public/app.js.map

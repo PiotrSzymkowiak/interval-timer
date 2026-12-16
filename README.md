@@ -1,74 +1,43 @@
 # Interval Timer
 
-A simple interval timer web application built with Node.js and Express. This app allows you to configure work/rest intervals for training sessions with customizable pre-workout time, repetitions, and beep sounds.
+A workout interval timer web application built with TypeScript, Node.js, Express, and `esbuild`. Configure work/rest intervals, pre-workout countdown, repetitions, audio cues, and multiple saved workout presets.
 
 ## Features
 
-- Configure work time and rest time intervals
-- Set number of repetitions for the work/rest cycle
-- Configure pre-workout preparation time
-- Enable/disable beep sounds at phase transitions
-- Visual timer display showing current phase and remaining time
-- Start, pause, and reset controls
-- Responsive design for mobile and desktop
+- Save, switch, rename, and delete named workout presets (`config.json`)
+- Configure pre-workout, work, rest durations, repetitions, and sound cues
+- Ends immediately after the final work repetition (no trailing rest) and holds on `"Workout Complete!"`
+- Wall-clock deadline timing (drift-free across background tabs)
+- Web Audio countdown beeps, phase-start gong, staggered completion double-beep, and mid-workout Sound toggle
+- Keyboard shortcuts: `Space` (Start/Pause/Resume), `R` (Reset), `M` (Mute toggle)
+- Screen Wake Lock during active workouts and responsive mobile layout
+
+## Requirements
+
+- Node.js 22.6+ (Node 24 recommended — runs server TypeScript files natively)
 
 ## Installation
-
-1. Make sure you have Node.js installed (v14 or higher recommended)
-2. Navigate to the project directory
-3. Install dependencies:
 
 ```bash
 npm install
 ```
 
-## Usage
+## Scripts
 
-1. Start the server:
-
-```bash
-npm start
-```
-
-2. Open your browser and go to `http://localhost:3000`
-3. Configure your timer settings:
-   - Pre-workout Time: Time to prepare before starting (seconds)
-   - Work Time: Duration of work intervals (seconds)
-   - Rest Time: Duration of rest intervals (seconds)
-   - Repetitions: Number of work/rest cycles
-   - Enable Beep Sound: Toggle audio feedback
-4. Click "Start" to begin the timer
-5. Use "Pause" to temporarily stop the timer
-6. Use "Reset" to stop the timer and reset to initial state
-
-## How It Works
-
-- The timer progresses through phases: Pre-workout → Work → Rest → Work → Rest → etc.
-- A beep sound plays at the start of each work and rest phase (if enabled)
-- When all repetitions are complete, a double beep sounds and the timer shows "Workout Complete!"
-- The timer can be paused and resumed at any time
-- Settings are locked during timer operation to prevent accidental changes
+- `npm start` — builds the single client bundle (`public/app.js`) and starts the Express server on `http://localhost:3000`
+- `npm run build` — runs `tsc --noEmit` typecheck and bundles `src/client/main.ts` → `public/app.js`
+- `npm run typecheck` — strict TypeScript check (`tsc --noEmit`)
+- `npm run dev` — runs the server with `nodemon` watching `src/server` and `src/shared`
+- `npm run dev:client` — watches and rebuilds `public/app.js` with `esbuild --watch`
+- `npm test` — runs unit and API tests via `node --test test/*.test.ts`
 
 ## File Structure
 
-- `server.js` - Express server that serves the static files
-- `public/index.html` - Main HTML structure
-- `public/styles.css` - Styling for the application
-- `public/script.js` - Timer logic and UI interactions
-- `package.json` - Project dependencies and scripts
-
-## Customization
-
-You can modify the default values in the HTML inputs or adjust the styling in `styles.css` to suit your preferences.
-
-## Technologies Used
-
-- Node.js
-- Express.js
-- HTML5
-- CSS3
-- JavaScript (Vanilla)
-- Web Audio API (for beep sounds)
+- `src/shared/` — shared TypeScript types (`types.ts`) and pure timer math (`timer-logic.ts`)
+- `src/server/` — Express app (`app.ts`), entrypoint (`index.ts`), config routes (`routes/config.ts`), and JSON preset store (`store/config-store.ts`)
+- `src/client/` — browser modules (`main.ts`, `timer-engine.ts`, `audio.ts`, `wake-lock.ts`, `api.ts`, `ui.ts`) bundled into a single `public/app.js`
+- `public/` — `index.html`, `styles.css`, and generated `app.js` (gitignored)
+- `test/` — `timer-logic.test.ts` and `config-store.test.ts`
 
 ## License
 

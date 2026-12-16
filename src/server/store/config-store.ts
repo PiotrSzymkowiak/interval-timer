@@ -1,7 +1,8 @@
-const fs = require('fs');
+import fs from 'node:fs';
+import type { PresetStore, WorkoutConfig } from '../../shared/types.ts';
 
-const DEFAULT_PRESET_NAME = 'Default';
-const DEFAULT_WORKOUT = Object.freeze({
+export const DEFAULT_PRESET_NAME = 'Default';
+export const DEFAULT_WORKOUT: Readonly<WorkoutConfig> = Object.freeze({
   preWorkoutTime: 10,
   workTime: 90,
   restTime: 20,
@@ -11,7 +12,27 @@ const DEFAULT_WORKOUT = Object.freeze({
 
 const FORBIDDEN_NAMES = new Set(['__proto__', 'constructor', 'prototype']);
 
-function validatePresetName(name) {
+export type NameValidationResult =
+  | { valid: true; normalized: string }
+  | { valid: false; error: string };
+
+export type WorkoutValidationResult =
+  | { valid: true; errors: []; normalized: WorkoutConfig }
+  | { valid: false; errors: string[] };
+
+export type StoreResult =
+  | { ok: true; status: 200; store: PresetStore }
+  | { ok: false; status: 400 | 404 | 409; errors: string[] };
+
+export interface ConfigStore {
+  loadStore(): PresetStore;
+  savePreset(name: unknown, config: unknown): StoreResult;
+  setActivePreset(name: unknown): StoreResult;
+  renamePreset(oldName: unknown, newName: unknown): StoreResult;
+  deletePreset(name: unknown): StoreResult;
+}
+
+export function validatePresetName(name: unknown): NameValidationResult {
   if (typeof name !== 'string') {
     return { valid: false, error: 'Preset name must be a string' };
   }
@@ -28,24 +49,25 @@ function validatePresetName(name) {
   return { valid: true, normalized: trimmed };
 }
 
-function validateWorkoutConfig(config) {
-  const errors = [];
+export function validateWorkoutConfig(config: unknown): WorkoutValidationResult {
+  const errors: string[] = [];
   if (!config || typeof config !== 'object' || Array.isArray(config)) {
     return { valid: false, errors: ['Config must be an object'] };
   }
 
-  const { preWorkoutTime, workTime, restTime, repetitions, beepSound } = config;
+  const record = config as Record<string, unknown>;
+  const { preWorkoutTime, workTime, restTime, repetitions, beepSound } = record;
 
-  if (!Number.isInteger(preWorkoutTime) || preWorkoutTime < 0 || preWorkoutTime > 86400) {
+  if (typeof preWorkoutTime !== 'number' || !Number.isInteger(preWorkoutTime) || preWorkoutTime < 0 || preWorkoutTime > 86400) {
     errors.push('preWorkoutTime must be an integer between 0 and 86400');
   }
-  if (!Number.isInteger(workTime) || workTime < 1 || workTime > 86400) {
+  if (typeof workTime !== 'number' || !Number.isInteger(workTime) || workTime < 1 || workTime > 86400) {
     errors.push('workTime must be an integer between 1 and 86400');
   }
-  if (!Number.isInteger(restTime) || restTime < 1 || restTime > 86400) {
+  if (typeof restTime !== 'number' || !Number.isInteger(restTime) || restTime < 1 || restTime > 86400) {
     errors.push('restTime must be an integer between 1 and 86400');
   }
-  if (!Number.isInteger(repetitions) || repetitions < 1 || repetitions > 1000) {
+  if (typeof repetitions !== 'number' || !Number.isInteger(repetitions) || repetitions < 1 || repetitions > 1000) {
     errors.push('repetitions must be an integer between 1 and 1000');
   }
   if (typeof beepSound !== 'boolean') {
@@ -60,16 +82,16 @@ function validateWorkoutConfig(config) {
     valid: true,
     errors: [],
     normalized: {
-      preWorkoutTime,
-      workTime,
-      restTime,
-      repetitions,
-      beepSound
+      preWorkoutTime: preWorkoutTime as number,
+      workTime: workTime as number,
+      restTime: restTime as number,
+      repetitions: repetitions as number,
+      beepSound: beepSound as boolean
     }
   };
 }
 
-function createDefaultStore() {
+function createDefaultStore(): PresetStore {
   return {
     activePreset: DEFAULT_PRESET_NAME,
     presets: {
@@ -78,19 +100,34 @@ function createDefaultStore() {
   };
 }
 
-function normalizeStore(raw) {
+export function normalizeStore(raw: unknown): { store: PresetStore; migrated: boolean } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { store: createDefaultStore(), migrated: false };
   }
 
+  const record = raw as Record<string, unknown>;
+
   // Legacy flat config format: { preWorkoutTime, workTime, restTime, repetitions, beepSound }
-  if (!raw.presets && Object.prototype.hasOwnProperty.call(raw, 'workTime')) {
-    const merged = {
-      preWorkoutTime: Number.isInteger(raw.preWorkoutTime) ? raw.preWorkoutTime : DEFAULT_WORKOUT.preWorkoutTime,
-      workTime: Number.isInteger(raw.workTime) ? raw.workTime : DEFAULT_WORKOUT.workTime,
-      restTime: Number.isInteger(raw.restTime) ? raw.restTime : DEFAULT_WORKOUT.restTime,
-      repetitions: Number.isInteger(raw.repetitions) ? raw.repetitions : DEFAULT_WORKOUT.repetitions,
-      beepSound: typeof raw.beepSound === 'boolean' ? raw.beepSound : DEFAULT_WORKOUT.beepSound
+  if (!record.presets && Object.prototype.hasOwnProperty.call(record, 'workTime')) {
+    const merged: WorkoutConfig = {
+      preWorkoutTime:
+        typeof record.preWorkoutTime === 'number' && Number.isInteger(record.preWorkoutTime)
+          ? record.preWorkoutTime
+          : DEFAULT_WORKOUT.preWorkoutTime,
+      workTime:
+        typeof record.workTime === 'number' && Number.isInteger(record.workTime)
+          ? record.workTime
+          : DEFAULT_WORKOUT.workTime,
+      restTime:
+        typeof record.restTime === 'number' && Number.isInteger(record.restTime)
+          ? record.restTime
+          : DEFAULT_WORKOUT.restTime,
+      repetitions:
+        typeof record.repetitions === 'number' && Number.isInteger(record.repetitions)
+          ? record.repetitions
+          : DEFAULT_WORKOUT.repetitions,
+      beepSound:
+        typeof record.beepSound === 'boolean' ? record.beepSound : DEFAULT_WORKOUT.beepSound
     };
     const check = validateWorkoutConfig(merged);
     return {
@@ -104,9 +141,9 @@ function normalizeStore(raw) {
     };
   }
 
-  const presets = Object.create(null);
-  if (raw.presets && typeof raw.presets === 'object' && !Array.isArray(raw.presets)) {
-    for (const [name, cfg] of Object.entries(raw.presets)) {
+  const presets: Record<string, WorkoutConfig> = Object.create(null);
+  if (record.presets && typeof record.presets === 'object' && !Array.isArray(record.presets)) {
+    for (const [name, cfg] of Object.entries(record.presets as Record<string, unknown>)) {
       const nameCheck = validatePresetName(name);
       const cfgCheck = validateWorkoutConfig(cfg);
       if (nameCheck.valid && cfgCheck.valid) {
@@ -121,12 +158,12 @@ function normalizeStore(raw) {
   }
 
   const activePreset =
-    typeof raw.activePreset === 'string' && Object.prototype.hasOwnProperty.call(presets, raw.activePreset)
-      ? raw.activePreset
+    typeof record.activePreset === 'string' &&
+    Object.prototype.hasOwnProperty.call(presets, record.activePreset)
+      ? record.activePreset
       : presetNames[0];
 
-  // Convert null-prototype object back to plain object for JSON serialization
-  const plainPresets = {};
+  const plainPresets: Record<string, WorkoutConfig> = {};
   for (const key of presetNames) {
     plainPresets[key] = presets[key];
   }
@@ -140,15 +177,15 @@ function normalizeStore(raw) {
   };
 }
 
-function createConfigStore(configFile) {
-  function saveStore(store) {
+export function createConfigStore(configFile: string): ConfigStore {
+  function saveStore(store: PresetStore): void {
     fs.writeFileSync(configFile, JSON.stringify(store, null, 2) + '\n', 'utf8');
   }
 
-  function loadStore() {
+  function loadStore(): PresetStore {
     try {
       if (fs.existsSync(configFile)) {
-        const raw = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+        const raw: unknown = JSON.parse(fs.readFileSync(configFile, 'utf8'));
         const { store, migrated } = normalizeStore(raw);
         if (migrated) {
           saveStore(store);
@@ -161,9 +198,9 @@ function createConfigStore(configFile) {
     return createDefaultStore();
   }
 
-  function savePreset(name, config) {
+  function savePreset(name: unknown, config: unknown): StoreResult {
     const nameCheck = validatePresetName(name);
-    const errors = [];
+    const errors: string[] = [];
     if (!nameCheck.valid) {
       errors.push(nameCheck.error);
     }
@@ -171,7 +208,7 @@ function createConfigStore(configFile) {
     if (!cfgCheck.valid) {
       errors.push(...cfgCheck.errors);
     }
-    if (errors.length > 0) {
+    if (!nameCheck.valid || !cfgCheck.valid) {
       return { ok: false, status: 400, errors };
     }
 
@@ -182,7 +219,7 @@ function createConfigStore(configFile) {
     return { ok: true, status: 200, store };
   }
 
-  function setActivePreset(name) {
+  function setActivePreset(name: unknown): StoreResult {
     const nameCheck = validatePresetName(name);
     if (!nameCheck.valid) {
       return { ok: false, status: 400, errors: [nameCheck.error] };
@@ -196,7 +233,50 @@ function createConfigStore(configFile) {
     return { ok: true, status: 200, store };
   }
 
-  function deletePreset(name) {
+  function renamePreset(oldName: unknown, newName: unknown): StoreResult {
+    const oldCheck = validatePresetName(oldName);
+    const newCheck = validatePresetName(newName);
+    const errors: string[] = [];
+    if (!oldCheck.valid) errors.push(oldCheck.error);
+    if (!newCheck.valid) errors.push(newCheck.error);
+    if (!oldCheck.valid || !newCheck.valid) {
+      return { ok: false, status: 400, errors };
+    }
+
+    const from = oldCheck.normalized;
+    const to = newCheck.normalized;
+
+    if (from === to) {
+      return {
+        ok: false,
+        status: 400,
+        errors: ['New preset name must be different from the current name']
+      };
+    }
+
+    const store = loadStore();
+    if (!Object.prototype.hasOwnProperty.call(store.presets, from)) {
+      return { ok: false, status: 404, errors: [`Preset "${from}" not found`] };
+    }
+    if (Object.prototype.hasOwnProperty.call(store.presets, to)) {
+      return { ok: false, status: 409, errors: [`Preset "${to}" already exists`] };
+    }
+
+    // Preserve key order so the dropdown doesn't jump around
+    const renamedPresets: Record<string, WorkoutConfig> = {};
+    for (const [key, value] of Object.entries(store.presets)) {
+      renamedPresets[key === from ? to : key] = value;
+    }
+
+    store.presets = renamedPresets;
+    if (store.activePreset === from) {
+      store.activePreset = to;
+    }
+    saveStore(store);
+    return { ok: true, status: 200, store };
+  }
+
+  function deletePreset(name: unknown): StoreResult {
     const nameCheck = validatePresetName(name);
     if (!nameCheck.valid) {
       return { ok: false, status: 400, errors: [nameCheck.error] };
@@ -217,59 +297,11 @@ function createConfigStore(configFile) {
     return { ok: true, status: 200, store };
   }
 
-  function renamePreset(oldName, newName) {
-    const oldCheck = validatePresetName(oldName);
-    const newCheck = validatePresetName(newName);
-    const errors = [];
-    if (!oldCheck.valid) errors.push(oldCheck.error);
-    if (!newCheck.valid) errors.push(newCheck.error);
-    if (errors.length > 0) {
-      return { ok: false, status: 400, errors };
-    }
-
-    const from = oldCheck.normalized;
-    const to = newCheck.normalized;
-
-    if (from === to) {
-      return { ok: false, status: 400, errors: ['New preset name must be different from the current name'] };
-    }
-
-    const store = loadStore();
-    if (!Object.prototype.hasOwnProperty.call(store.presets, from)) {
-      return { ok: false, status: 404, errors: [`Preset "${from}" not found`] };
-    }
-    if (Object.prototype.hasOwnProperty.call(store.presets, to)) {
-      return { ok: false, status: 409, errors: [`Preset "${to}" already exists`] };
-    }
-
-    // Preserve key order so the dropdown doesn't jump around
-    const renamedPresets = {};
-    for (const [key, value] of Object.entries(store.presets)) {
-      renamedPresets[key === from ? to : key] = value;
-    }
-
-    store.presets = renamedPresets;
-    if (store.activePreset === from) {
-      store.activePreset = to;
-    }
-    saveStore(store);
-    return { ok: true, status: 200, store };
-  }
-
   return {
     loadStore,
     savePreset,
     setActivePreset,
-    deletePreset,
-    renamePreset
+    renamePreset,
+    deletePreset
   };
 }
-
-module.exports = {
-  DEFAULT_PRESET_NAME,
-  DEFAULT_WORKOUT,
-  validatePresetName,
-  validateWorkoutConfig,
-  normalizeStore,
-  createConfigStore
-};
