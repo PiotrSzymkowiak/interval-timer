@@ -6,66 +6,118 @@ import {
   formatTimeWithHours,
   getNextPhase
 } from '../src/shared/timer-logic.ts';
+import type { WorkoutConfig } from '../src/shared/types.ts';
 
-test('calculateTargetTotalTime excludes trailing rest after final work rep', () => {
-  assert.equal(
-    calculateTargetTotalTime({
-      preWorkoutTime: 10,
-      workTime: 90,
-      restTime: 20,
-      repetitions: 8
-    }),
-    10 + 90 * 8 + 20 * 7
-  );
+test('calculateTargetTotalTime sums pre-workout, all blocks (without trailing rest), and timed breaks only', () => {
+  const workout: WorkoutConfig = {
+    preWorkoutTime: 10,
+    beepSound: true,
+    blocks: [
+      {
+        label: 'Warmup',
+        workTime: 45,
+        restTime: 15,
+        repetitions: 5,
+        breakAfter: { mode: 'timed', duration: 90 }
+      },
+      {
+        label: 'Main',
+        workTime: 30,
+        restTime: 10,
+        repetitions: 3,
+        breakAfter: { mode: 'manual' }
+      },
+      {
+        label: 'Finisher',
+        workTime: 20,
+        restTime: 10,
+        repetitions: 2,
+        // Ignored on final block
+        breakAfter: { mode: 'timed', duration: 60 }
+      }
+    ]
+  };
 
-  // Single rep should have zero rest time
-  assert.equal(
-    calculateTargetTotalTime({
-      preWorkoutTime: 5,
-      workTime: 30,
-      restTime: 15,
-      repetitions: 1
-    }),
-    35
-  );
+  // Pre: 10
+  // Block 0: 45*5 + 15*4 = 225 + 60 = 285
+  // Timed break after Block 0: 90
+  // Block 1: 30*3 + 10*2 = 90 + 20 = 110
+  // Manual break after Block 1: 0 planned
+  // Block 2: 20*2 + 10*1 = 40 + 10 = 50 (no break after final block)
+  assert.equal(calculateTargetTotalTime(workout), 10 + 285 + 90 + 110 + 50);
 });
 
-test('getNextPhase completes immediately after final work rep without trailing rest', () => {
-  const step1 = getNextPhase({
-    currentPhase: 'Pre-workout',
-    currentRep: 0,
-    totalReps: 2,
-    workTime: 30,
-    restTime: 10
-  });
-  assert.deepEqual(step1, { phase: 'Work', duration: 30, nextRep: 0, completed: false });
+test('getNextPhase sequences multi-block workout through timed break, manual break, and completion without trailing rest', () => {
+  const blocks: WorkoutConfig['blocks'] = [
+    {
+      label: 'Block A',
+      workTime: 45,
+      restTime: 15,
+      repetitions: 2,
+      breakAfter: { mode: 'timed', duration: 60 }
+    },
+    {
+      label: 'Block B',
+      workTime: 30,
+      restTime: 10,
+      repetitions: 1,
+      breakAfter: { mode: 'manual' }
+    },
+    {
+      label: 'Block C',
+      workTime: 20,
+      restTime: 5,
+      repetitions: 1
+    }
+  ];
 
-  const step2 = getNextPhase({
-    currentPhase: 'Work',
-    currentRep: 0,
-    totalReps: 2,
-    workTime: 30,
-    restTime: 10
-  });
-  assert.deepEqual(step2, { phase: 'Rest', duration: 10, nextRep: 0, completed: false });
+  // Pre-workout -> Block 0 Work rep 0
+  assert.deepEqual(
+    getNextPhase({ currentPhase: 'Pre-workout', currentBlockIndex: 0, currentRep: 0, blocks }),
+    { phase: 'Work', duration: 45, breakMode: null, nextBlockIndex: 0, nextRep: 0, completed: false }
+  );
 
-  const step3 = getNextPhase({
-    currentPhase: 'Rest',
-    currentRep: 0,
-    totalReps: 2,
-    workTime: 30,
-    restTime: 10
-  });
-  assert.deepEqual(step3, { phase: 'Work', duration: 30, nextRep: 1, completed: false });
+  // Block 0 Work rep 0 -> Block 0 Rest rep 0
+  assert.deepEqual(
+    getNextPhase({ currentPhase: 'Work', currentBlockIndex: 0, currentRep: 0, blocks }),
+    { phase: 'Rest', duration: 15, breakMode: null, nextBlockIndex: 0, nextRep: 0, completed: false }
+  );
 
-  const step4 = getNextPhase({
-    currentPhase: 'Work',
-    currentRep: 1,
-    totalReps: 2,
-    workTime: 30,
-    restTime: 10
-  });
-  assert.deepEqual(step4, { phase: 'Workout Complete!', duration: 0, nextRep: 2, completed: true });
+  // Block 0 Rest rep 0 -> Block 0 Work rep 1
+  assert.deepEqual(
+    getNextPhase({ currentPhase: 'Rest', currentBlockIndex: 0, currentRep: 0, blocks }),
+    { phase: 'Work', duration: 45, breakMode: null, nextBlockIndex: 0, nextRep: 1, completed: false }
+  );
+
+  // Block 0 final Work (rep 1 of 2) -> Timed Break (60s), no trailing Rest
+  assert.deepEqual(
+    getNextPhase({ currentPhase: 'Work', currentBlockIndex: 0, currentRep: 1, blocks }),
+    { phase: 'Break', duration: 60, breakMode: 'timed', nextBlockIndex: 0, nextRep: 1, completed: false }
+  );
+
+  // Timed Break after Block 0 -> Block 1 Work rep 0
+  assert.deepEqual(
+    getNextPhase({ currentPhase: 'Break', currentBlockIndex: 0, currentRep: 1, blocks }),
+    { phase: 'Work', duration: 30, breakMode: null, nextBlockIndex: 1, nextRep: 0, completed: false }
+  );
+
+  // Block 1 final Work (1 rep) -> Manual Break (duration 0)
+  assert.deepEqual(
+    getNextPhase({ currentPhase: 'Work', currentBlockIndex: 1, currentRep: 0, blocks }),
+    { phase: 'Break', duration: 0, breakMode: 'manual', nextBlockIndex: 1, nextRep: 0, completed: false }
+  );
+
+  // Manual Break after Block 1 -> Block 2 Work rep 0
+  assert.deepEqual(
+    getNextPhase({ currentPhase: 'Break', currentBlockIndex: 1, currentRep: 0, blocks }),
+    { phase: 'Work', duration: 20, breakMode: null, nextBlockIndex: 2, nextRep: 0, completed: false }
+  );
+
+  // Block 2 final Work (last block) -> Workout Complete!
+  assert.deepEqual(
+    getNextPhase({ currentPhase: 'Work', currentBlockIndex: 2, currentRep: 0, blocks }),
+    { phase: 'Workout Complete!', duration: 0, breakMode: null, nextBlockIndex: 2, nextRep: 1, completed: true }
+  );
 });
 
 test('formatTime and formatTimeWithHours format and clamp values safely', () => {

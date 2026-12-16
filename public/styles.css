@@ -24,6 +24,10 @@ body.rest-time {
     background: linear-gradient(135deg, #000a2b, #0040a0);
 }
 
+body.break-time {
+    background: linear-gradient(135deg, #0d3b4c 0%, #1d6f8a 100%);
+}
+
 body.pause-time {
     background: linear-gradient(135deg, #2b1400, #7a3b00, #b36b00);
 }
@@ -80,6 +84,14 @@ h1 {
     opacity: 0.9;
 }
 
+#currentBlock {
+    font-size: 1.15em;
+    color: #fff;
+    opacity: 0.92;
+    font-weight: 600;
+    margin-top: 0.2em;
+}
+
 #currentRep {
     font-size: 1.2em;
     color: #fff;
@@ -132,11 +144,13 @@ button:disabled {
 }
 
 #startBtn,
+#breakActionBtn,
 .primary-btn {
     background-color: rgba(39, 174, 96, 0.35);
 }
 
 #startBtn:hover:not(:disabled),
+#breakActionBtn:hover:not(:disabled),
 .primary-btn:hover:not(:disabled) {
     background-color: rgba(39, 174, 96, 0.5);
 }
@@ -269,6 +283,143 @@ button:disabled {
 
 .save-status.error {
     color: #ffb3b3;
+}
+
+.blocks-section {
+    margin-top: 1.25rem;
+    padding-top: 1rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.blocks-section h3 {
+    margin-bottom: 0.85rem;
+    font-size: 1.15rem;
+}
+
+.blocks-container {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    margin-bottom: 0.9rem;
+}
+
+.block-card {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 10px;
+    padding: 0.9rem;
+}
+
+.block-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.65rem;
+}
+
+.block-title {
+    font-weight: 700;
+    font-size: 1rem;
+}
+
+.block-actions {
+    display: flex;
+    gap: 0.35rem;
+}
+
+.mini-btn {
+    padding: 0.3rem 0.6rem;
+    font-size: 0.85rem;
+    border-radius: 6px;
+}
+
+.block-label-field {
+    margin-bottom: 0.65rem;
+}
+
+.block-label-field input[type="text"] {
+    width: 100%;
+    padding: 0.55rem 0.65rem;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 6px;
+    font-size: 0.95rem;
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff;
+}
+
+.block-fields {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.55rem;
+}
+
+.block-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.block-field input[type="number"] {
+    width: 100%;
+    padding: 0.5rem 0.6rem;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 6px;
+    font-size: 0.95rem;
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+}
+
+.break-connector {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.6rem 0.75rem;
+    background: rgba(13, 59, 76, 0.45);
+    border: 1px dashed rgba(255, 255, 255, 0.3);
+    border-radius: 8px;
+}
+
+.break-label {
+    font-size: 0.85rem;
+    font-weight: 600;
+    opacity: 0.9;
+}
+
+.break-connector select {
+    flex: 1;
+    min-width: 150px;
+    padding: 0.45rem 0.6rem;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    border-radius: 6px;
+    font-size: 0.9rem;
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+}
+
+.break-connector select option {
+    background: #1f2440;
+    color: #fff;
+}
+
+.break-duration-input {
+    width: 85px;
+    padding: 0.45rem 0.6rem;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    border-radius: 6px;
+    font-size: 0.9rem;
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+}
+
+.secondary-btn {
+    width: 100%;
+    border-radius: 8px;
+    padding: 0.65rem 1rem;
+    font-size: 0.95rem;
 }
 
 @media (max-width: 520px) {

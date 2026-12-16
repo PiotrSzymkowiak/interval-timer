@@ -1,5 +1,5 @@
 import { formatTime, formatTimeWithHours } from '../shared/timer-logic.ts';
-import type { PresetStore, TimerPhase, WorkoutConfig } from '../shared/types.ts';
+import type { BlockConfig, TimerPhase, WorkoutConfig, WorkoutStore } from '../shared/types.ts';
 import type { TimerSnapshot } from './timer-engine.ts';
 
 function getElement<T extends HTMLElement>(id: string): T {
@@ -10,36 +10,45 @@ function getElement<T extends HTMLElement>(id: string): T {
   return el as T;
 }
 
+const DEFAULT_BLOCK: BlockConfig = {
+  workTime: 45,
+  restTime: 15,
+  repetitions: 5
+};
+
 export class TimerUI {
   readonly body = document.body;
   readonly container: HTMLElement;
   readonly timerDisplay = getElement<HTMLElement>('timer');
   readonly phaseDisplay = getElement<HTMLElement>('phase');
+  readonly currentBlockDisplay = getElement<HTMLElement>('currentBlock');
   readonly currentRepDisplay = getElement<HTMLElement>('currentRep');
   readonly totalTimeDisplay = getElement<HTMLElement>('totalTime');
 
   readonly startBtn = getElement<HTMLButtonElement>('startBtn');
   readonly pauseBtn = getElement<HTMLButtonElement>('pauseBtn');
+  readonly breakActionBtn = getElement<HTMLButtonElement>('breakActionBtn');
   readonly resetBtn = getElement<HTMLButtonElement>('resetBtn');
   readonly muteBtn = getElement<HTMLButtonElement>('muteBtn');
 
-  readonly presetSelect = getElement<HTMLSelectElement>('presetSelect');
-  readonly presetNameInput = getElement<HTMLInputElement>('presetName');
-  readonly renamePresetBtn = getElement<HTMLButtonElement>('renamePresetBtn');
-  readonly savePresetBtn = getElement<HTMLButtonElement>('savePresetBtn');
-  readonly deletePresetBtn = getElement<HTMLButtonElement>('deletePresetBtn');
+  readonly workoutSelect = getElement<HTMLSelectElement>('workoutSelect');
+  readonly workoutNameInput = getElement<HTMLInputElement>('workoutName');
+  readonly renameWorkoutBtn = getElement<HTMLButtonElement>('renameWorkoutBtn');
+  readonly saveWorkoutBtn = getElement<HTMLButtonElement>('saveWorkoutBtn');
+  readonly deleteWorkoutBtn = getElement<HTMLButtonElement>('deleteWorkoutBtn');
   readonly saveStatus = getElement<HTMLElement>('saveStatus');
 
   readonly preWorkoutInput = getElement<HTMLInputElement>('preWorkout');
-  readonly workTimeInput = getElement<HTMLInputElement>('workTime');
-  readonly restTimeInput = getElement<HTMLInputElement>('restTime');
-  readonly repetitionsInput = getElement<HTMLInputElement>('repetitions');
   readonly beepSoundCheckbox = getElement<HTMLInputElement>('beepSound');
+  readonly blocksContainer = getElement<HTMLElement>('blocksContainer');
+  readonly addBlockBtn = getElement<HTMLButtonElement>('addBlockBtn');
 
-  private presets: Record<string, WorkoutConfig> = {};
-  private activePreset = 'Default';
+  private workouts: Record<string, WorkoutConfig> = {};
+  private activeWorkout = 'Default';
+  private blocks: BlockConfig[] = [{ workTime: 90, restTime: 20, repetitions: 8 }];
   private saveStatusTimer: ReturnType<typeof setTimeout> | null = null;
   private isLocked = false;
+  private onFormChanged: () => void = () => {};
 
   constructor() {
     const container = document.querySelector<HTMLElement>('.container');
@@ -47,32 +56,64 @@ export class TimerUI {
       throw new Error('Missing required DOM element: .container');
     }
     this.container = container;
+    this.addBlockBtn.addEventListener('click', () => this.addBlock());
+    this.renderBlocks();
   }
 
-  getPreset(name: string): WorkoutConfig | undefined {
-    return this.presets[name];
+  setOnFormChanged(handler: () => void): void {
+    this.onFormChanged = handler;
   }
 
-  getPresetCount(): number {
-    return Object.keys(this.presets).length;
+  getWorkout(name: string): WorkoutConfig | undefined {
+    return this.workouts[name];
+  }
+
+  getWorkoutCount(): number {
+    return Object.keys(this.workouts).length;
   }
 
   getFormConfig(): WorkoutConfig {
+    const blocks: BlockConfig[] = this.blocks.map((block, index) => {
+      const isLast = index === this.blocks.length - 1;
+      const normalized: BlockConfig = {
+        workTime: Math.max(1, Math.floor(block.workTime) || 1),
+        restTime: Math.max(1, Math.floor(block.restTime) || 1),
+        repetitions: Math.max(1, Math.floor(block.repetitions) || 1)
+      };
+      if (block.label && block.label.trim().length > 0) {
+        normalized.label = block.label.trim();
+      }
+      if (!isLast) {
+        normalized.breakAfter =
+          block.breakAfter?.mode === 'manual'
+            ? { mode: 'manual' }
+            : { mode: 'timed', duration: Math.max(1, Math.floor(block.breakAfter?.duration ?? 60) || 60) };
+      }
+      return normalized;
+    });
+
     return {
       preWorkoutTime: Math.max(0, parseInt(this.preWorkoutInput.value, 10) || 0),
-      workTime: Math.max(1, parseInt(this.workTimeInput.value, 10) || 1),
-      restTime: Math.max(1, parseInt(this.restTimeInput.value, 10) || 1),
-      repetitions: Math.max(1, parseInt(this.repetitionsInput.value, 10) || 1),
-      beepSound: Boolean(this.beepSoundCheckbox.checked)
+      beepSound: Boolean(this.beepSoundCheckbox.checked),
+      blocks
     };
   }
 
   hasValidFormValues(): boolean {
-    const pre = parseInt(this.preWorkoutInput.value, 10) || 0;
-    const work = parseInt(this.workTimeInput.value, 10) || 0;
-    const rest = parseInt(this.restTimeInput.value, 10) || 0;
-    const reps = parseInt(this.repetitionsInput.value, 10) || 0;
-    return pre >= 0 && work >= 1 && rest >= 1 && reps >= 1;
+    const pre = parseInt(this.preWorkoutInput.value, 10);
+    if (Number.isNaN(pre) || pre < 0) return false;
+    if (this.blocks.length === 0) return false;
+
+    for (let i = 0; i < this.blocks.length; i++) {
+      const b = this.blocks[i];
+      if (!Number.isInteger(b.workTime) || b.workTime < 1) return false;
+      if (!Number.isInteger(b.restTime) || b.restTime < 1) return false;
+      if (!Number.isInteger(b.repetitions) || b.repetitions < 1) return false;
+      if (i < this.blocks.length - 1 && b.breakAfter?.mode === 'timed') {
+        if (!Number.isInteger(b.breakAfter.duration) || b.breakAfter.duration < 1) return false;
+      }
+    }
+    return true;
   }
 
   clampInput(input: HTMLInputElement, minValue: number): void {
@@ -85,11 +126,16 @@ export class TimerUI {
 
   applyWorkoutToForm(config: WorkoutConfig): void {
     this.preWorkoutInput.value = String(config.preWorkoutTime);
-    this.workTimeInput.value = String(config.workTime);
-    this.restTimeInput.value = String(config.restTime);
-    this.repetitionsInput.value = String(config.repetitions);
     this.beepSoundCheckbox.checked = Boolean(config.beepSound);
+    this.blocks =
+      config.blocks.length > 0
+        ? config.blocks.map((b) => ({
+            ...b,
+            breakAfter: b.breakAfter ? { ...b.breakAfter } : undefined
+          }))
+        : [{ ...DEFAULT_BLOCK }];
     this.syncSoundUI();
+    this.renderBlocks();
   }
 
   syncSoundUI(): void {
@@ -104,35 +150,35 @@ export class TimerUI {
     this.syncSoundUI();
   }
 
-  renderPresets(store: PresetStore, { applyActiveToForm = true } = {}): void {
-    this.presets = store.presets || {};
-    this.activePreset = store.activePreset;
+  renderWorkouts(store: WorkoutStore, { applyActiveToForm = true } = {}): void {
+    this.workouts = store.workouts || {};
+    this.activeWorkout = store.activeWorkout;
 
-    const names = Object.keys(this.presets);
-    this.presetSelect.innerHTML = '';
+    const names = Object.keys(this.workouts);
+    this.workoutSelect.innerHTML = '';
     for (const name of names) {
       const option = document.createElement('option');
       option.value = name;
       option.textContent = name;
-      if (name === this.activePreset) {
+      if (name === this.activeWorkout) {
         option.selected = true;
       }
-      this.presetSelect.appendChild(option);
+      this.workoutSelect.appendChild(option);
     }
 
-    this.presetNameInput.value = this.activePreset || '';
-    this.deletePresetBtn.disabled = this.isLocked || names.length <= 1;
+    this.workoutNameInput.value = this.activeWorkout || '';
+    this.deleteWorkoutBtn.disabled = this.isLocked || names.length <= 1;
     this.updateRenameButtonState();
 
-    if (applyActiveToForm && this.activePreset && this.presets[this.activePreset]) {
-      this.applyWorkoutToForm(this.presets[this.activePreset]);
+    if (applyActiveToForm && this.activeWorkout && this.workouts[this.activeWorkout]) {
+      this.applyWorkoutToForm(this.workouts[this.activeWorkout]);
     }
   }
 
   updateRenameButtonState(): void {
-    const selected = this.presetSelect.value;
-    const candidate = this.presetNameInput.value.trim();
-    this.renamePresetBtn.disabled = this.isLocked || !selected || !candidate || candidate === selected;
+    const selected = this.workoutSelect.value;
+    const candidate = this.workoutNameInput.value.trim();
+    this.renameWorkoutBtn.disabled = this.isLocked || !selected || !candidate || candidate === selected;
   }
 
   showStatus(message: string, isError = false): void {
@@ -148,20 +194,38 @@ export class TimerUI {
   }
 
   renderSnapshot(snapshot: TimerSnapshot): void {
+    const lockChanged = this.isLocked !== snapshot.isRunning;
     this.isLocked = snapshot.isRunning;
 
     const displayedRep = snapshot.isCompleted
       ? snapshot.totalReps
       : Math.min(snapshot.currentRep + 1, snapshot.totalReps);
 
-    this.phaseDisplay.textContent = snapshot.currentPhase;
+    if (snapshot.currentPhase === 'Break' && snapshot.nextBlockLabel) {
+      this.phaseDisplay.textContent = `Break · Next: ${snapshot.nextBlockLabel}`;
+    } else {
+      this.phaseDisplay.textContent = snapshot.currentPhase;
+    }
+
+    if (snapshot.totalBlocks > 1) {
+      this.currentBlockDisplay.hidden = false;
+      this.currentBlockDisplay.textContent = `Block ${snapshot.currentBlockIndex + 1} / ${snapshot.totalBlocks} · ${snapshot.currentBlockLabel}`;
+    } else {
+      this.currentBlockDisplay.hidden = true;
+      this.currentBlockDisplay.textContent = '';
+    }
+
     this.currentRepDisplay.textContent = `${displayedRep} / ${snapshot.totalReps}`;
-    this.timerDisplay.textContent = formatTime(snapshot.remainingTime);
-    this.totalTimeDisplay.textContent = `Total: ${formatTimeWithHours(snapshot.elapsedTotalTime)}/${formatTimeWithHours(snapshot.targetTotalTime)}`;
+    this.timerDisplay.textContent = formatTime(snapshot.displaySeconds);
+
+    const manualSuffix =
+      snapshot.hasManualBreaks && !snapshot.isRunning && !snapshot.isCompleted ? ' (+ manual)' : '';
+    this.totalTimeDisplay.textContent = `Total: ${formatTimeWithHours(snapshot.elapsedTotalTime)}/${formatTimeWithHours(snapshot.targetTotalTime)}${manualSuffix}`;
 
     this.container.classList.toggle('timer-running', snapshot.isRunning);
     this.applyBodyClass(snapshot.currentPhase, snapshot.isPaused);
 
+    // Primary playback buttons
     if (snapshot.isRunning && snapshot.isPaused) {
       this.startBtn.textContent = 'Resume';
       this.startBtn.disabled = false;
@@ -176,19 +240,261 @@ export class TimerUI {
       this.pauseBtn.disabled = true;
     }
 
-    this.setSettingsDisabled(snapshot.isRunning);
+    // Break action button (Skip Break vs Continue)
+    if (snapshot.isRunning && snapshot.currentPhase === 'Break' && snapshot.breakMode === 'timed') {
+      this.breakActionBtn.hidden = false;
+      this.breakActionBtn.textContent = 'Skip Break';
+      this.breakActionBtn.disabled = false;
+    } else if (snapshot.isRunning && snapshot.currentPhase === 'Break' && snapshot.breakMode === 'manual') {
+      this.breakActionBtn.hidden = false;
+      this.breakActionBtn.textContent = 'Continue';
+      this.breakActionBtn.disabled = snapshot.isPaused;
+    } else {
+      this.breakActionBtn.hidden = true;
+    }
+
+    this.setSettingsDisabled(snapshot.isRunning, lockChanged);
   }
 
-  private setSettingsDisabled(disabled: boolean): void {
+  private addBlock(): void {
+    const prevIndex = this.blocks.length - 1;
+    if (prevIndex >= 0 && !this.blocks[prevIndex].breakAfter) {
+      this.blocks[prevIndex].breakAfter = { mode: 'timed', duration: 60 };
+    }
+    this.blocks.push({ ...DEFAULT_BLOCK });
+    this.renderBlocks();
+    this.onFormChanged();
+  }
+
+  private duplicateBlock(index: number): void {
+    const source = this.blocks[index];
+    if (!source) return;
+    const copy: BlockConfig = {
+      label: source.label ? `${source.label} (copy)` : undefined,
+      workTime: source.workTime,
+      restTime: source.restTime,
+      repetitions: source.repetitions,
+      breakAfter: source.breakAfter ? { ...source.breakAfter } : { mode: 'timed', duration: 60 }
+    };
+    if (!source.breakAfter) {
+      source.breakAfter = { mode: 'timed', duration: 60 };
+    }
+    this.blocks.splice(index + 1, 0, copy);
+    this.ensureBreakDefaults();
+    this.renderBlocks();
+    this.onFormChanged();
+  }
+
+  private moveBlock(index: number, delta: -1 | 1): void {
+    const target = index + delta;
+    if (target < 0 || target >= this.blocks.length) return;
+    const [moved] = this.blocks.splice(index, 1);
+    this.blocks.splice(target, 0, moved);
+    this.ensureBreakDefaults();
+    this.renderBlocks();
+    this.onFormChanged();
+  }
+
+  private removeBlock(index: number): void {
+    if (this.blocks.length <= 1) return;
+    this.blocks.splice(index, 1);
+    this.ensureBreakDefaults();
+    this.renderBlocks();
+    this.onFormChanged();
+  }
+
+  private ensureBreakDefaults(): void {
+    for (let i = 0; i < this.blocks.length; i++) {
+      if (i < this.blocks.length - 1) {
+        if (!this.blocks[i].breakAfter) {
+          this.blocks[i].breakAfter = { mode: 'timed', duration: 60 };
+        }
+      } else {
+        delete this.blocks[i].breakAfter;
+      }
+    }
+  }
+
+  private renderBlocks(): void {
+    this.blocksContainer.innerHTML = '';
+
+    this.blocks.forEach((block, index) => {
+      const card = document.createElement('div');
+      card.className = 'block-card';
+
+      const header = document.createElement('div');
+      header.className = 'block-header';
+
+      const title = document.createElement('span');
+      title.className = 'block-title';
+      title.textContent = `Block ${index + 1}`;
+      header.appendChild(title);
+
+      const actions = document.createElement('div');
+      actions.className = 'block-actions';
+
+      const dupBtn = this.makeMiniButton('Duplicate', () => this.duplicateBlock(index));
+      const upBtn = this.makeMiniButton('↑', () => this.moveBlock(index, -1), index === 0);
+      upBtn.title = 'Move block up';
+      const downBtn = this.makeMiniButton(
+        '↓',
+        () => this.moveBlock(index, 1),
+        index === this.blocks.length - 1
+      );
+      downBtn.title = 'Move block down';
+      const removeBtn = this.makeMiniButton(
+        '×',
+        () => this.removeBlock(index),
+        this.blocks.length <= 1,
+        'danger-btn'
+      );
+      removeBtn.title = 'Remove block';
+
+      actions.append(dupBtn, upBtn, downBtn, removeBtn);
+      header.appendChild(actions);
+      card.appendChild(header);
+
+      const labelField = document.createElement('div');
+      labelField.className = 'block-label-field';
+      const labelInput = document.createElement('input');
+      labelInput.type = 'text';
+      labelInput.maxLength = 60;
+      labelInput.placeholder = 'Optional block label (e.g. Warmup, Main Set)';
+      labelInput.value = block.label ?? '';
+      labelInput.disabled = this.isLocked;
+      labelInput.addEventListener('input', () => {
+        block.label = labelInput.value;
+        this.onFormChanged();
+      });
+      labelField.appendChild(labelInput);
+      card.appendChild(labelField);
+
+      const fields = document.createElement('div');
+      fields.className = 'block-fields';
+      fields.append(
+        this.makeNumberField('Work (s)', block.workTime, 1, (val) => {
+          block.workTime = val;
+          this.onFormChanged();
+        }),
+        this.makeNumberField('Rest (s)', block.restTime, 1, (val) => {
+          block.restTime = val;
+          this.onFormChanged();
+        }),
+        this.makeNumberField('Reps', block.repetitions, 1, (val) => {
+          block.repetitions = val;
+          this.onFormChanged();
+        })
+      );
+      card.appendChild(fields);
+      this.blocksContainer.appendChild(card);
+
+      // Inter-block Break selector
+      if (index < this.blocks.length - 1) {
+        const breakConfig = block.breakAfter ?? { mode: 'timed', duration: 60 };
+        block.breakAfter = breakConfig;
+
+        const connector = document.createElement('div');
+        connector.className = 'break-connector';
+
+        const breakLabel = document.createElement('span');
+        breakLabel.className = 'break-label';
+        breakLabel.textContent = `Break after Block ${index + 1}:`;
+
+        const modeSelect = document.createElement('select');
+        modeSelect.disabled = this.isLocked;
+        modeSelect.setAttribute('aria-label', `Break mode after Block ${index + 1}`);
+        const timedOpt = new Option('Timed (seconds)', 'timed', false, breakConfig.mode === 'timed');
+        const manualOpt = new Option('Manual (wait for Continue)', 'manual', false, breakConfig.mode === 'manual');
+        modeSelect.append(timedOpt, manualOpt);
+
+        modeSelect.addEventListener('change', () => {
+          if (modeSelect.value === 'manual') {
+            block.breakAfter = { mode: 'manual' };
+          } else {
+            block.breakAfter = { mode: 'timed', duration: 60 };
+          }
+          this.renderBlocks();
+          this.onFormChanged();
+        });
+
+        connector.append(breakLabel, modeSelect);
+
+        if (breakConfig.mode === 'timed') {
+          const durInput = document.createElement('input');
+          durInput.type = 'number';
+          durInput.min = '1';
+          durInput.value = String(breakConfig.duration);
+          durInput.className = 'break-duration-input';
+          durInput.disabled = this.isLocked;
+          durInput.setAttribute('aria-label', `Break duration in seconds after Block ${index + 1}`);
+          durInput.addEventListener('input', () => {
+            this.clampInput(durInput, 1);
+            const parsed = parseInt(durInput.value, 10);
+            if (!Number.isNaN(parsed) && parsed >= 1) {
+              block.breakAfter = { mode: 'timed', duration: parsed };
+              this.onFormChanged();
+            }
+          });
+          connector.appendChild(durInput);
+        }
+
+        this.blocksContainer.appendChild(connector);
+      }
+    });
+  }
+
+  private makeMiniButton(
+    text: string,
+    onClick: () => void,
+    disabled = false,
+    extraClass = ''
+  ): HTMLButtonElement {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = text;
+    btn.className = `mini-btn ${extraClass}`.trim();
+    btn.disabled = this.isLocked || disabled;
+    btn.addEventListener('click', onClick);
+    return btn;
+  }
+
+  private makeNumberField(
+    labelText: string,
+    value: number,
+    min: number,
+    onChange: (val: number) => void
+  ): HTMLElement {
+    const wrapper = document.createElement('label');
+    wrapper.className = 'block-field';
+    const caption = document.createElement('span');
+    caption.textContent = labelText;
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.min = String(min);
+    input.value = String(value);
+    input.disabled = this.isLocked;
+    input.addEventListener('input', () => {
+      this.clampInput(input, min);
+      const parsed = parseInt(input.value, 10);
+      if (!Number.isNaN(parsed) && parsed >= min) {
+        onChange(parsed);
+      }
+    });
+    wrapper.append(caption, input);
+    return wrapper;
+  }
+
+  private setSettingsDisabled(disabled: boolean, reRenderBlocks: boolean): void {
     this.preWorkoutInput.disabled = disabled;
-    this.workTimeInput.disabled = disabled;
-    this.restTimeInput.disabled = disabled;
-    this.repetitionsInput.disabled = disabled;
-    this.presetSelect.disabled = disabled;
-    this.presetNameInput.disabled = disabled;
-    this.savePresetBtn.disabled = disabled;
-    this.deletePresetBtn.disabled = disabled || this.getPresetCount() <= 1;
+    this.workoutSelect.disabled = disabled;
+    this.workoutNameInput.disabled = disabled;
+    this.saveWorkoutBtn.disabled = disabled;
+    this.addBlockBtn.disabled = disabled;
+    this.deleteWorkoutBtn.disabled = disabled || this.getWorkoutCount() <= 1;
     this.updateRenameButtonState();
+    if (reRenderBlocks) {
+      this.renderBlocks();
+    }
   }
 
   private applyBodyClass(phase: TimerPhase, isPaused: boolean): void {
@@ -201,6 +507,8 @@ export class TimerUI {
       this.body.classList.add('work-time');
     } else if (phase === 'Rest') {
       this.body.classList.add('rest-time');
+    } else if (phase === 'Break') {
+      this.body.classList.add('break-time');
     } else if (phase === 'Workout Complete!') {
       this.body.classList.add('complete-time');
     }

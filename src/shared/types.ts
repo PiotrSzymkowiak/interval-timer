@@ -1,26 +1,38 @@
-export interface WorkoutConfig {
-  preWorkoutTime: number;
+export type BreakConfig =
+  | { mode: 'timed'; duration: number }
+  | { mode: 'manual' };
+
+export interface BlockConfig {
+  label?: string;
   workTime: number;
   restTime: number;
   repetitions: number;
+  breakAfter?: BreakConfig;
+}
+
+export interface WorkoutConfig {
+  preWorkoutTime: number;
   beepSound: boolean;
+  blocks: BlockConfig[];
 }
 
-export interface PresetStore {
-  activePreset: string;
-  presets: Record<string, WorkoutConfig>;
+export interface WorkoutStore {
+  activeWorkout: string;
+  workouts: Record<string, WorkoutConfig>;
 }
 
-export type TimerPhase = 'Ready' | 'Pre-workout' | 'Work' | 'Rest' | 'Workout Complete!';
+export type TimerPhase = 'Ready' | 'Pre-workout' | 'Work' | 'Rest' | 'Break' | 'Workout Complete!';
 
 export interface PhaseTransition {
   phase: TimerPhase;
   duration: number;
+  breakMode: 'timed' | 'manual' | null;
+  nextBlockIndex: number;
   nextRep: number;
   completed: boolean;
 }
 
-export interface ApiSuccessResponse extends PresetStore {
+export interface ApiSuccessResponse extends WorkoutStore {
   success: true;
 }
 

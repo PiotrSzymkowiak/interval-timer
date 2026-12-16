@@ -6,11 +6,17 @@ export interface TimerSnapshot {
   isPaused: boolean;
   isCompleted: boolean;
   currentPhase: TimerPhase;
-  remainingTime: number;
+  breakMode: 'timed' | 'manual' | null;
+  displaySeconds: number;
   elapsedTotalTime: number;
   targetTotalTime: number;
+  currentBlockIndex: number;
+  totalBlocks: number;
+  currentBlockLabel: string;
+  nextBlockLabel: string;
   currentRep: number;
   totalReps: number;
+  hasManualBreaks: boolean;
 }
 
 export interface TimerEngineCallbacks {
@@ -20,31 +26,45 @@ export interface TimerEngineCallbacks {
   onComplete: (snapshot: TimerSnapshot) => void;
 }
 
+export interface TimerEngineOptions {
+  now?: () => number;
+  autoInterval?: boolean;
+}
+
+const FALLBACK_WORKOUT: WorkoutConfig = {
+  preWorkoutTime: 10,
+  beepSound: true,
+  blocks: [{ workTime: 90, restTime: 20, repetitions: 8 }]
+};
+
 export class TimerEngine {
   private isRunning = false;
   private isPaused = false;
   private isCompleted = false;
   private currentPhase: TimerPhase = 'Ready';
-  private remainingTime = 0;
+  private breakMode: 'timed' | 'manual' | null = null;
+  private displaySeconds = 0;
   private elapsedTotalTime = 0;
   private completedPhaseSeconds = 0;
+  private targetDeltaSeconds = 0;
   private currentPhaseDuration = 0;
   private phaseEndTime: number | null = null;
   private phaseRemainingMs = 0;
+  private manualBreakStartTime: number | null = null;
+  private manualBreakAccumulatedMs = 0;
   private lastBeepSecond: number | null = null;
+  private currentBlockIndex = 0;
   private currentRep = 0;
-  private activeConfig: WorkoutConfig = {
-    preWorkoutTime: 10,
-    workTime: 90,
-    restTime: 20,
-    repetitions: 8,
-    beepSound: true
-  };
+  private activeWorkout: WorkoutConfig = FALLBACK_WORKOUT;
   private timerId: ReturnType<typeof setInterval> | null = null;
   private callbacks: TimerEngineCallbacks;
+  private now: () => number;
+  private autoInterval: boolean;
 
-  constructor(callbacks: TimerEngineCallbacks) {
+  constructor(callbacks: TimerEngineCallbacks, options: TimerEngineOptions = {}) {
     this.callbacks = callbacks;
+    this.now = options.now ?? (() => Date.now());
+    this.autoInterval = options.autoInterval ?? true;
   }
 
   get running(): boolean {
@@ -55,23 +75,53 @@ export class TimerEngine {
     return this.isPaused;
   }
 
-  getSnapshot(fallbackConfig?: WorkoutConfig): TimerSnapshot {
-    const cfg = this.isRunning || this.isCompleted ? this.activeConfig : (fallbackConfig ?? this.activeConfig);
-    const targetTotalTime = calculateTargetTotalTime(cfg);
+  get waitingForManualContinue(): boolean {
+    return this.isRunning && !this.isPaused && this.currentPhase === 'Break' && this.breakMode === 'manual';
+  }
+
+  get inTimedBreak(): boolean {
+    return this.isRunning && this.currentPhase === 'Break' && this.breakMode === 'timed';
+  }
+
+  getSnapshot(fallbackWorkout?: WorkoutConfig): TimerSnapshot {
+    const workout =
+      this.isRunning || this.isCompleted ? this.activeWorkout : (fallbackWorkout ?? this.activeWorkout);
+    const blocks = workout.blocks.length > 0 ? workout.blocks : FALLBACK_WORKOUT.blocks;
+    const blockIndex = Math.min(this.currentBlockIndex, blocks.length - 1);
+    const currentBlock = blocks[blockIndex];
+    const nextBlock = blocks[blockIndex + 1];
+
+    const plannedTotal = calculateTargetTotalTime(workout);
+    const liveManualBreakSec =
+      this.currentPhase === 'Break' && this.breakMode === 'manual'
+        ? this.getCurrentManualBreakSeconds()
+        : 0;
+    const targetTotalTime = Math.max(0, plannedTotal + this.targetDeltaSeconds + liveManualBreakSec);
+
+    const hasManualBreaks = blocks.some(
+      (b, idx) => idx < blocks.length - 1 && b.breakAfter?.mode === 'manual'
+    );
+
     return {
       isRunning: this.isRunning,
       isPaused: this.isPaused,
       isCompleted: this.isCompleted,
       currentPhase: this.currentPhase,
-      remainingTime: this.remainingTime,
+      breakMode: this.breakMode,
+      displaySeconds: this.displaySeconds,
       elapsedTotalTime: Math.min(this.elapsedTotalTime, targetTotalTime),
       targetTotalTime,
+      currentBlockIndex: blockIndex,
+      totalBlocks: blocks.length,
+      currentBlockLabel: currentBlock.label?.trim() || `Block ${blockIndex + 1}`,
+      nextBlockLabel: nextBlock ? nextBlock.label?.trim() || `Block ${blockIndex + 2}` : '',
       currentRep: this.currentRep,
-      totalReps: cfg.repetitions
+      totalReps: currentBlock.repetitions,
+      hasManualBreaks
     };
   }
 
-  start(config: WorkoutConfig): void {
+  start(workout: WorkoutConfig): void {
     if (this.isRunning && !this.isPaused) return;
 
     if (this.isPaused) {
@@ -79,26 +129,48 @@ export class TimerEngine {
       return;
     }
 
-    this.activeConfig = { ...config };
+    if (!workout.blocks || workout.blocks.length === 0) return;
+
+    this.activeWorkout = {
+      preWorkoutTime: workout.preWorkoutTime,
+      beepSound: workout.beepSound,
+      blocks: workout.blocks.map((b) => ({
+        ...b,
+        breakAfter: b.breakAfter ? { ...b.breakAfter } : undefined
+      }))
+    };
+
     this.isRunning = true;
     this.isPaused = false;
     this.isCompleted = false;
+    this.currentBlockIndex = 0;
     this.currentRep = 0;
     this.elapsedTotalTime = 0;
     this.completedPhaseSeconds = 0;
+    this.targetDeltaSeconds = 0;
+    this.manualBreakStartTime = null;
+    this.manualBreakAccumulatedMs = 0;
 
-    if (this.activeConfig.preWorkoutTime > 0) {
-      this.startPhase('Pre-workout', this.activeConfig.preWorkoutTime);
+    if (this.activeWorkout.preWorkoutTime > 0) {
+      this.startTimedPhase('Pre-workout', this.activeWorkout.preWorkoutTime, null);
     } else {
-      this.startPhase('Work', this.activeConfig.workTime);
+      this.startTimedPhase('Work', this.activeWorkout.blocks[0].workTime, null);
     }
   }
 
   pause(): void {
-    if (!this.isRunning || this.isPaused || this.phaseEndTime === null) return;
+    if (!this.isRunning || this.isPaused) return;
 
-    this.phaseRemainingMs = Math.max(0, this.phaseEndTime - Date.now());
-    this.phaseEndTime = null;
+    if (this.currentPhase === 'Break' && this.breakMode === 'manual') {
+      if (this.manualBreakStartTime !== null) {
+        this.manualBreakAccumulatedMs += Math.max(0, this.now() - this.manualBreakStartTime);
+        this.manualBreakStartTime = null;
+      }
+    } else if (this.phaseEndTime !== null) {
+      this.phaseRemainingMs = Math.max(0, this.phaseEndTime - this.now());
+      this.phaseEndTime = null;
+    }
+
     this.isPaused = true;
     this.clearInterval();
     this.callbacks.onUpdate(this.getSnapshot());
@@ -108,35 +180,90 @@ export class TimerEngine {
     if (!this.isRunning || !this.isPaused) return;
 
     this.isPaused = false;
-    this.phaseEndTime = Date.now() + this.phaseRemainingMs;
+    if (this.currentPhase === 'Break' && this.breakMode === 'manual') {
+      this.manualBreakStartTime = this.now();
+    } else {
+      this.phaseEndTime = this.now() + this.phaseRemainingMs;
+    }
+
     this.startInterval();
     this.callbacks.onUpdate(this.getSnapshot());
   }
 
-  reset(config?: WorkoutConfig): void {
+  skipBreak(): void {
+    if (!this.isRunning || this.currentPhase !== 'Break' || this.breakMode !== 'timed') return;
+
+    const remainingMs =
+      this.isPaused || this.phaseEndTime === null
+        ? this.phaseRemainingMs
+        : Math.max(0, this.phaseEndTime - this.now());
+    const elapsedInBreak = Math.min(
+      this.currentPhaseDuration,
+      Math.max(0, Math.floor((this.currentPhaseDuration * 1000 - remainingMs) / 1000))
+    );
+    const skippedSeconds = Math.max(0, this.currentPhaseDuration - elapsedInBreak);
+
+    this.clearInterval();
+    this.isPaused = false;
+    this.completedPhaseSeconds += elapsedInBreak;
+    this.targetDeltaSeconds -= skippedSeconds;
+    this.elapsedTotalTime = this.completedPhaseSeconds;
+    this.advancePhase();
+  }
+
+  continueFromBreak(): void {
+    if (!this.isRunning || this.currentPhase !== 'Break' || this.breakMode !== 'manual') return;
+
+    const actualBreakSec = this.getCurrentManualBreakSeconds();
+    this.clearInterval();
+    this.isPaused = false;
+    this.manualBreakStartTime = null;
+    this.manualBreakAccumulatedMs = 0;
+    this.completedPhaseSeconds += actualBreakSec;
+    this.targetDeltaSeconds += actualBreakSec;
+    this.elapsedTotalTime = this.completedPhaseSeconds;
+    this.advancePhase();
+  }
+
+  reset(workout?: WorkoutConfig): void {
     this.clearInterval();
     this.isRunning = false;
     this.isPaused = false;
     this.isCompleted = false;
     this.currentPhase = 'Ready';
-    this.remainingTime = 0;
+    this.breakMode = null;
+    this.displaySeconds = 0;
     this.elapsedTotalTime = 0;
     this.completedPhaseSeconds = 0;
+    this.targetDeltaSeconds = 0;
     this.currentPhaseDuration = 0;
     this.phaseEndTime = null;
     this.phaseRemainingMs = 0;
+    this.manualBreakStartTime = null;
+    this.manualBreakAccumulatedMs = 0;
     this.lastBeepSecond = null;
+    this.currentBlockIndex = 0;
     this.currentRep = 0;
-    if (config) {
-      this.activeConfig = { ...config };
+    if (workout) {
+      this.activeWorkout = workout;
     }
-    this.callbacks.onUpdate(this.getSnapshot(config));
+    this.callbacks.onUpdate(this.getSnapshot(workout));
   }
 
   tick(): void {
-    if (!this.isRunning || this.isPaused || this.phaseEndTime === null) return;
+    if (!this.isRunning || this.isPaused) return;
 
-    const remainingMs = Math.max(0, this.phaseEndTime - Date.now());
+    if (this.currentPhase === 'Break' && this.breakMode === 'manual') {
+      const elapsedSec = this.getCurrentManualBreakSeconds();
+      this.displaySeconds = elapsedSec;
+      this.elapsedTotalTime = this.completedPhaseSeconds + elapsedSec;
+      this.callbacks.onUpdate(this.getSnapshot());
+      return;
+    }
+
+    if (this.phaseEndTime === null) return;
+
+    const remainingMs = Math.max(0, this.phaseEndTime - this.now());
     this.phaseRemainingMs = remainingMs;
 
     const nextRemainingSec = Math.ceil(remainingMs / 1000);
@@ -146,11 +273,11 @@ export class TimerEngine {
     );
     this.elapsedTotalTime = this.completedPhaseSeconds + Math.max(0, phaseElapsedSec);
 
-    if (nextRemainingSec !== this.remainingTime) {
-      this.remainingTime = nextRemainingSec;
-      if (this.remainingTime <= 3 && this.remainingTime > 0 && this.lastBeepSecond !== this.remainingTime) {
-        this.lastBeepSecond = this.remainingTime;
-        this.callbacks.onCountdownBeep(this.remainingTime);
+    if (nextRemainingSec !== this.displaySeconds) {
+      this.displaySeconds = nextRemainingSec;
+      if (this.displaySeconds <= 3 && this.displaySeconds > 0 && this.lastBeepSecond !== this.displaySeconds) {
+        this.lastBeepSecond = this.displaySeconds;
+        this.callbacks.onCountdownBeep(this.displaySeconds);
       }
     }
 
@@ -163,12 +290,21 @@ export class TimerEngine {
     }
   }
 
-  private startPhase(phase: TimerPhase, duration: number): void {
+  private getCurrentManualBreakSeconds(): number {
+    const runningMs =
+      this.manualBreakStartTime !== null ? Math.max(0, this.now() - this.manualBreakStartTime) : 0;
+    return Math.floor((this.manualBreakAccumulatedMs + runningMs) / 1000);
+  }
+
+  private startTimedPhase(phase: TimerPhase, duration: number, breakMode: 'timed' | null): void {
     this.currentPhase = phase;
+    this.breakMode = breakMode;
     this.currentPhaseDuration = duration;
-    this.remainingTime = duration;
+    this.displaySeconds = duration;
     this.phaseRemainingMs = duration * 1000;
-    this.phaseEndTime = Date.now() + this.phaseRemainingMs;
+    this.phaseEndTime = this.now() + this.phaseRemainingMs;
+    this.manualBreakStartTime = null;
+    this.manualBreakAccumulatedMs = 0;
     this.lastBeepSecond = null;
 
     this.callbacks.onPhaseStart(phase);
@@ -176,15 +312,31 @@ export class TimerEngine {
     this.startInterval();
   }
 
+  private startManualBreak(): void {
+    this.currentPhase = 'Break';
+    this.breakMode = 'manual';
+    this.currentPhaseDuration = 0;
+    this.displaySeconds = 0;
+    this.phaseEndTime = null;
+    this.phaseRemainingMs = 0;
+    this.manualBreakAccumulatedMs = 0;
+    this.manualBreakStartTime = this.now();
+    this.lastBeepSecond = null;
+
+    this.callbacks.onPhaseStart('Break');
+    this.callbacks.onUpdate(this.getSnapshot());
+    this.startInterval();
+  }
+
   private advancePhase(): void {
     const next = getNextPhase({
       currentPhase: this.currentPhase,
+      currentBlockIndex: this.currentBlockIndex,
       currentRep: this.currentRep,
-      totalReps: this.activeConfig.repetitions,
-      workTime: this.activeConfig.workTime,
-      restTime: this.activeConfig.restTime
+      blocks: this.activeWorkout.blocks
     });
 
+    this.currentBlockIndex = next.nextBlockIndex;
     this.currentRep = next.nextRep;
 
     if (next.completed) {
@@ -192,10 +344,15 @@ export class TimerEngine {
       this.isPaused = false;
       this.isCompleted = true;
       this.currentPhase = 'Workout Complete!';
-      this.remainingTime = 0;
+      this.breakMode = null;
+      this.displaySeconds = 0;
       this.phaseEndTime = null;
       this.phaseRemainingMs = 0;
-      this.elapsedTotalTime = calculateTargetTotalTime(this.activeConfig);
+      this.manualBreakStartTime = null;
+      this.manualBreakAccumulatedMs = 0;
+
+      const finalTarget = Math.max(0, calculateTargetTotalTime(this.activeWorkout) + this.targetDeltaSeconds);
+      this.elapsedTotalTime = finalTarget;
 
       const snapshot = this.getSnapshot();
       this.callbacks.onComplete(snapshot);
@@ -203,11 +360,17 @@ export class TimerEngine {
       return;
     }
 
-    this.startPhase(next.phase, next.duration);
+    if (next.phase === 'Break' && next.breakMode === 'manual') {
+      this.startManualBreak();
+      return;
+    }
+
+    this.startTimedPhase(next.phase, next.duration, next.breakMode === 'timed' ? 'timed' : null);
   }
 
   private startInterval(): void {
     this.clearInterval();
+    if (!this.autoInterval) return;
     this.timerId = setInterval(() => this.tick(), 200);
   }
 

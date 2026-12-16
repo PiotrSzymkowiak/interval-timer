@@ -12,6 +12,7 @@
 
         <div class="timer-display">
             <div id="phase">Ready</div>
+            <div id="currentBlock" hidden></div>
             <div id="currentRep">1 / 8</div>
             <div id="timer">00:00</div>
             <div id="totalTime">Total: 00:00:00/00:00:00</div>
@@ -20,28 +21,29 @@
         <div class="controls">
             <button id="startBtn" type="button">Start</button>
             <button id="pauseBtn" type="button" disabled>Pause</button>
+            <button id="breakActionBtn" type="button" hidden>Continue</button>
             <button id="resetBtn" type="button">Reset</button>
             <button id="muteBtn" type="button" aria-pressed="true" title="Toggle sound (M)">Sound: On</button>
         </div>
-        <div class="shortcuts-hint">Space: Start / Pause · R: Reset · M: Sound</div>
+        <div class="shortcuts-hint">Space: Start / Pause / Continue · R: Reset · M: Sound</div>
 
         <div class="settings">
-            <h2>Timer Settings</h2>
+            <h2>Workout Settings</h2>
 
             <div class="setting-group">
-                <label for="presetSelect">Workout Preset:</label>
+                <label for="workoutSelect">Workout:</label>
                 <div class="preset-row">
-                    <select id="presetSelect" aria-label="Select workout preset"></select>
-                    <button id="deletePresetBtn" type="button" class="danger-btn">Delete</button>
+                    <select id="workoutSelect" aria-label="Select workout"></select>
+                    <button id="deleteWorkoutBtn" type="button" class="danger-btn">Delete</button>
                 </div>
             </div>
 
             <div class="setting-group">
-                <label for="presetName">Preset Name:</label>
+                <label for="workoutName">Workout Name:</label>
                 <div class="preset-row">
-                    <input type="text" id="presetName" maxlength="60" placeholder="e.g. Tabata, HIIT, Boxing" value="Default">
-                    <button id="renamePresetBtn" type="button" disabled>Rename</button>
-                    <button id="savePresetBtn" type="button" class="primary-btn">Save Settings</button>
+                    <input type="text" id="workoutName" maxlength="60" placeholder="e.g. Tuesday HIIT, Tabata" value="Default">
+                    <button id="renameWorkoutBtn" type="button" disabled>Rename</button>
+                    <button id="saveWorkoutBtn" type="button" class="primary-btn">Save Workout</button>
                 </div>
                 <div id="saveStatus" class="save-status" role="status" aria-live="polite"></div>
             </div>
@@ -50,23 +52,18 @@
                 <label for="preWorkout">Pre-workout Time (seconds):</label>
                 <input type="number" id="preWorkout" min="0" value="10">
             </div>
-            <div class="setting-group">
-                <label for="workTime">Work Time (seconds):</label>
-                <input type="number" id="workTime" min="1" value="90">
-            </div>
-            <div class="setting-group">
-                <label for="restTime">Rest Time (seconds):</label>
-                <input type="number" id="restTime" min="1" value="20">
-            </div>
-            <div class="setting-group">
-                <label for="repetitions">Repetitions:</label>
-                <input type="number" id="repetitions" min="1" value="8">
-            </div>
+
             <div class="setting-group">
                 <label class="checkbox-label">
                     <input type="checkbox" id="beepSound" checked>
                     Enable Beep Sound
                 </label>
+            </div>
+
+            <div class="blocks-section">
+                <h3>Blocks</h3>
+                <div id="blocksContainer" class="blocks-container"></div>
+                <button id="addBlockBtn" type="button" class="secondary-btn">+ Add Block</button>
             </div>
         </div>
     </div>

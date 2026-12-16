@@ -8,9 +8,9 @@ export function createConfigRouter(store: ConfigStore): Router {
     res.json(store.loadStore());
   });
 
-  router.post('/presets', (req, res) => {
+  router.post('/workouts', (req, res) => {
     const body = (req.body ?? {}) as { name?: unknown; config?: unknown };
-    const result = store.savePreset(body.name, body.config);
+    const result = store.saveWorkout(body.name, body.config);
     if (!result.ok) {
       return res.status(result.status).json({ success: false, errors: result.errors });
     }
@@ -19,24 +19,24 @@ export function createConfigRouter(store: ConfigStore): Router {
 
   router.put('/active', (req, res) => {
     const body = (req.body ?? {}) as { name?: unknown };
-    const result = store.setActivePreset(body.name);
+    const result = store.setActiveWorkout(body.name);
     if (!result.ok) {
       return res.status(result.status).json({ success: false, errors: result.errors });
     }
     return res.json({ success: true, ...result.store });
   });
 
-  router.patch('/presets/:name', (req, res) => {
+  router.patch('/workouts/:name', (req, res) => {
     const body = (req.body ?? {}) as { newName?: unknown };
-    const result = store.renamePreset(req.params.name, body.newName);
+    const result = store.renameWorkout(req.params.name, body.newName);
     if (!result.ok) {
       return res.status(result.status).json({ success: false, errors: result.errors });
     }
     return res.json({ success: true, ...result.store });
   });
 
-  router.delete('/presets/:name', (req, res) => {
-    const result = store.deletePreset(req.params.name);
+  router.delete('/workouts/:name', (req, res) => {
+    const result = store.deleteWorkout(req.params.name);
     if (!result.ok) {
       return res.status(result.status).json({ success: false, errors: result.errors });
     }

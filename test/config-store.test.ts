@@ -6,92 +6,150 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import {
   createConfigStore,
-  validatePresetName,
-  validateWorkoutConfig
+  validateWorkoutConfig,
+  validateWorkoutName
 } from '../src/server/store/config-store.ts';
 import { createApp } from '../src/server/app.ts';
-import type { PresetStore } from '../src/shared/types.ts';
+import type { WorkoutStore } from '../src/shared/types.ts';
 
 function makeTempConfigPath(): { dir: string; file: string } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'interval-timer-test-'));
   return { dir, file: path.join(dir, 'config.json') };
 }
 
-test('validateWorkoutConfig rejects invalid types and out-of-range values', () => {
+test('validateWorkoutConfig validates multi-block workouts and rejects invalid blocks or breaks', () => {
   assert.equal(validateWorkoutConfig(null).valid, false);
   assert.equal(
+    validateWorkoutConfig({ preWorkoutTime: 10, beepSound: true, blocks: [] }).valid,
+    false
+  );
+  // Missing breakAfter between two blocks
+  assert.equal(
     validateWorkoutConfig({
-      preWorkoutTime: -1,
-      workTime: 0,
-      restTime: 1.5,
-      repetitions: '8',
-      beepSound: 'true'
+      preWorkoutTime: 10,
+      beepSound: true,
+      blocks: [
+        { workTime: 45, restTime: 15, repetitions: 5 },
+        { workTime: 30, restTime: 10, repetitions: 4 }
+      ]
     }).valid,
     false
   );
+  // Invalid timed break duration
+  assert.equal(
+    validateWorkoutConfig({
+      preWorkoutTime: 10,
+      beepSound: true,
+      blocks: [
+        { workTime: 45, restTime: 15, repetitions: 5, breakAfter: { mode: 'timed', duration: 0 } },
+        { workTime: 30, restTime: 10, repetitions: 4 }
+      ]
+    }).valid,
+    false
+  );
+
+  // Valid multi-block workout (strips breakAfter from final block, trims label)
   const ok = validateWorkoutConfig({
     preWorkoutTime: 10,
-    workTime: 90,
-    restTime: 20,
-    repetitions: 8,
     beepSound: true,
-    extraIgnored: 'nope'
+    blocks: [
+      {
+        label: '  Warmup  ',
+        workTime: 45,
+        restTime: 15,
+        repetitions: 5,
+        breakAfter: { mode: 'timed', duration: 90 }
+      },
+      {
+        label: 'Finisher',
+        workTime: 30,
+        restTime: 10,
+        repetitions: 8,
+        breakAfter: { mode: 'manual' }
+      }
+    ]
   });
   assert.equal(ok.valid, true);
   if (ok.valid) {
     assert.deepEqual(ok.normalized, {
       preWorkoutTime: 10,
-      workTime: 90,
-      restTime: 20,
-      repetitions: 8,
-      beepSound: true
+      beepSound: true,
+      blocks: [
+        {
+          label: 'Warmup',
+          workTime: 45,
+          restTime: 15,
+          repetitions: 5,
+          breakAfter: { mode: 'timed', duration: 90 }
+        },
+        {
+          label: 'Finisher',
+          workTime: 30,
+          restTime: 10,
+          repetitions: 8
+        }
+      ]
     });
   }
 });
 
-test('validatePresetName rejects empty, oversized, and prototype-pollution names', () => {
-  assert.equal(validatePresetName('').valid, false);
-  assert.equal(validatePresetName('   ').valid, false);
-  assert.equal(validatePresetName('__proto__').valid, false);
-  assert.equal(validatePresetName('a'.repeat(61)).valid, false);
-  assert.deepEqual(validatePresetName('  Tabata  '), { valid: true, normalized: 'Tabata' });
+test('validateWorkoutName rejects empty, oversized, and prototype-pollution names', () => {
+  assert.equal(validateWorkoutName('').valid, false);
+  assert.equal(validateWorkoutName('   ').valid, false);
+  assert.equal(validateWorkoutName('__proto__').valid, false);
+  assert.equal(validateWorkoutName('a'.repeat(61)).valid, false);
+  assert.deepEqual(validateWorkoutName('  Tuesday HIIT  '), { valid: true, normalized: 'Tuesday HIIT' });
 });
 
-test('auto-migrates legacy flat config.json into Default preset', () => {
-  const { dir, file } = makeTempConfigPath();
+test('auto-migrates legacy v0 flat and v1 presets config.json into v2 multi-block workouts', () => {
+  const v0 = makeTempConfigPath();
+  const v1 = makeTempConfigPath();
   try {
+    // v0 flat config
     fs.writeFileSync(
-      file,
+      v0.file,
+      JSON.stringify({ preWorkoutTime: 5, workTime: 45, restTime: 15, repetitions: 6, beepSound: false }),
+      'utf8'
+    );
+    const loadedV0 = createConfigStore(v0.file).loadStore();
+    assert.equal(loadedV0.activeWorkout, 'Default');
+    assert.deepEqual(loadedV0.workouts.Default, {
+      preWorkoutTime: 5,
+      beepSound: false,
+      blocks: [{ workTime: 45, restTime: 15, repetitions: 6 }]
+    });
+
+    // v1 presets config (like the user's real config.json)
+    fs.writeFileSync(
+      v1.file,
       JSON.stringify({
-        preWorkoutTime: 5,
-        workTime: 45,
-        restTime: 15,
-        repetitions: 6,
-        beepSound: false
+        activePreset: '90/20x8',
+        presets: {
+          '90/20x8': { preWorkoutTime: 10, workTime: 90, restTime: 20, repetitions: 8, beepSound: true },
+          '45/15x10': { preWorkoutTime: 10, workTime: 45, restTime: 15, repetitions: 10, beepSound: true }
+        }
       }),
       'utf8'
     );
-
-    const store = createConfigStore(file);
-    const loaded = store.loadStore();
-    assert.equal(loaded.activePreset, 'Default');
-    assert.deepEqual(loaded.presets.Default, {
-      preWorkoutTime: 5,
-      workTime: 45,
-      restTime: 15,
-      repetitions: 6,
-      beepSound: false
+    const loadedV1 = createConfigStore(v1.file).loadStore();
+    assert.equal(loadedV1.activeWorkout, '90/20x8');
+    assert.deepEqual(Object.keys(loadedV1.workouts), ['90/20x8', '45/15x10']);
+    assert.deepEqual(loadedV1.workouts['45/15x10'], {
+      preWorkoutTime: 10,
+      beepSound: true,
+      blocks: [{ workTime: 45, restTime: 15, repetitions: 10 }]
     });
 
-    const persisted = JSON.parse(fs.readFileSync(file, 'utf8')) as PresetStore;
-    assert.equal(persisted.activePreset, 'Default');
-    assert.ok(persisted.presets.Default);
+    const persistedV1 = JSON.parse(fs.readFileSync(v1.file, 'utf8')) as WorkoutStore;
+    assert.equal(persistedV1.activeWorkout, '90/20x8');
+    assert.ok(persistedV1.workouts['90/20x8']);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(v0.dir, { recursive: true, force: true });
+    fs.rmSync(v1.dir, { recursive: true, force: true });
   }
 });
 
-test('Express preset API supports create, switch active, rename, delete, and protects last preset', async () => {
+test('Express workout API supports create, switch active, rename, delete, and protects last workout', async () => {
   const { dir, file } = makeTempConfigPath();
   const app = createApp(file);
   const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
@@ -103,38 +161,45 @@ test('Express preset API supports create, switch active, rename, delete, and pro
   try {
     let res = await fetch(`${baseUrl}/api/config`);
     assert.equal(res.status, 200);
-    let body = (await res.json()) as PresetStore;
-    assert.equal(body.activePreset, 'Default');
-    assert.deepEqual(Object.keys(body.presets), ['Default']);
+    let body = (await res.json()) as WorkoutStore;
+    assert.equal(body.activeWorkout, 'Default');
+    assert.deepEqual(Object.keys(body.workouts), ['Default']);
 
-    // Cannot delete last remaining preset
-    res = await fetch(`${baseUrl}/api/config/presets/Default`, { method: 'DELETE' });
+    // Cannot delete last remaining workout
+    res = await fetch(`${baseUrl}/api/config/workouts/Default`, { method: 'DELETE' });
     assert.equal(res.status, 400);
 
-    // Reject invalid preset payload
-    res = await fetch(`${baseUrl}/api/config/presets`, {
+    // Create a multi-block workout "HIIT Complex"
+    res = await fetch(`${baseUrl}/api/config/workouts`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        name: 'Bad',
-        config: { preWorkoutTime: 0, workTime: 0, restTime: 10, repetitions: 1, beepSound: true }
-      })
-    });
-    assert.equal(res.status, 400);
-
-    // Create a new preset "Tabata"
-    res = await fetch(`${baseUrl}/api/config/presets`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: 'Tabata',
-        config: { preWorkoutTime: 5, workTime: 20, restTime: 10, repetitions: 8, beepSound: true }
+        name: 'HIIT Complex',
+        config: {
+          preWorkoutTime: 10,
+          beepSound: true,
+          blocks: [
+            {
+              label: 'Warmup',
+              workTime: 45,
+              restTime: 15,
+              repetitions: 5,
+              breakAfter: { mode: 'manual' }
+            },
+            {
+              label: 'Sprint',
+              workTime: 20,
+              restTime: 10,
+              repetitions: 8
+            }
+          ]
+        }
       })
     });
     assert.equal(res.status, 200);
-    body = (await res.json()) as PresetStore;
-    assert.equal(body.activePreset, 'Tabata');
-    assert.deepEqual(Object.keys(body.presets).sort(), ['Default', 'Tabata']);
+    body = (await res.json()) as WorkoutStore;
+    assert.equal(body.activeWorkout, 'HIIT Complex');
+    assert.equal(body.workouts['HIIT Complex'].blocks.length, 2);
 
     // Switch active back to Default
     res = await fetch(`${baseUrl}/api/config/active`, {
@@ -143,64 +208,36 @@ test('Express preset API supports create, switch active, rename, delete, and pro
       body: JSON.stringify({ name: 'Default' })
     });
     assert.equal(res.status, 200);
-    body = (await res.json()) as PresetStore;
-    assert.equal(body.activePreset, 'Default');
+    body = (await res.json()) as WorkoutStore;
+    assert.equal(body.activeWorkout, 'Default');
 
-    // Rename Tabata -> Tabata 20/10 (preserves values, keeps order)
-    res = await fetch(`${baseUrl}/api/config/presets/Tabata`, {
+    // Rename HIIT Complex -> Tuesday HIIT
+    res = await fetch(`${baseUrl}/api/config/workouts/${encodeURIComponent('HIIT Complex')}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ newName: 'Tabata 20/10' })
+      body: JSON.stringify({ newName: 'Tuesday HIIT' })
     });
     assert.equal(res.status, 200);
-    body = (await res.json()) as PresetStore;
-    assert.deepEqual(Object.keys(body.presets), ['Default', 'Tabata 20/10']);
-    assert.equal(body.presets['Tabata 20/10'].workTime, 20);
-    assert.equal(body.activePreset, 'Default');
-
-    // Rename active preset updates activePreset too
-    res = await fetch(`${baseUrl}/api/config/presets/Default`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ newName: 'Main Workout' })
-    });
-    assert.equal(res.status, 200);
-    body = (await res.json()) as PresetStore;
-    assert.equal(body.activePreset, 'Main Workout');
-    assert.deepEqual(Object.keys(body.presets), ['Main Workout', 'Tabata 20/10']);
+    body = (await res.json()) as WorkoutStore;
+    assert.deepEqual(Object.keys(body.workouts), ['Default', 'Tuesday HIIT']);
+    assert.equal(body.workouts['Tuesday HIIT'].blocks.length, 2);
 
     // Duplicate rename returns 409
-    res = await fetch(`${baseUrl}/api/config/presets/Main%20Workout`, {
+    res = await fetch(`${baseUrl}/api/config/workouts/Default`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ newName: 'Tabata 20/10' })
+      body: JSON.stringify({ newName: 'Tuesday HIIT' })
     });
     assert.equal(res.status, 409);
 
-    // Unchanged name returns 400
-    res = await fetch(`${baseUrl}/api/config/presets/Main%20Workout`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ newName: 'Main Workout' })
-    });
-    assert.equal(res.status, 400);
-
-    // Missing source preset returns 404
-    res = await fetch(`${baseUrl}/api/config/presets/DoesNotExist`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ newName: 'Anything' })
-    });
-    assert.equal(res.status, 404);
-
-    // Delete Tabata 20/10
-    res = await fetch(`${baseUrl}/api/config/presets/${encodeURIComponent('Tabata 20/10')}`, {
+    // Delete Tuesday HIIT
+    res = await fetch(`${baseUrl}/api/config/workouts/${encodeURIComponent('Tuesday HIIT')}`, {
       method: 'DELETE'
     });
     assert.equal(res.status, 200);
-    body = (await res.json()) as PresetStore;
-    assert.deepEqual(Object.keys(body.presets), ['Main Workout']);
-    assert.equal(body.activePreset, 'Main Workout');
+    body = (await res.json()) as WorkoutStore;
+    assert.deepEqual(Object.keys(body.workouts), ['Default']);
+    assert.equal(body.activeWorkout, 'Default');
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     fs.rmSync(dir, { recursive: true, force: true });

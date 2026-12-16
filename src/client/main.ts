@@ -25,10 +25,16 @@ function bootstrap(): void {
     }
   });
 
+  function refreshIdlePreview(): void {
+    ui.renderSnapshot(engine.getSnapshot(ui.getFormConfig()));
+  }
+
+  ui.setOnFormChanged(refreshIdlePreview);
+
   function startOrResume(): void {
     sound.unlock();
     if (!engine.paused && !ui.hasValidFormValues()) {
-      ui.showStatus('Please set valid values for work time, rest time, and repetitions.', true);
+      ui.showStatus('Please set valid values for all blocks and breaks.', true);
       return;
     }
     engine.start(ui.getFormConfig());
@@ -45,105 +51,108 @@ function bootstrap(): void {
     void wakeLock.release();
   }
 
+  function handleBreakAction(): void {
+    sound.unlock();
+    if (engine.inTimedBreak) {
+      engine.skipBreak();
+    } else if (engine.waitingForManualContinue) {
+      engine.continueFromBreak();
+    }
+  }
+
   ui.startBtn.addEventListener('click', startOrResume);
   ui.pauseBtn.addEventListener('click', pause);
+  ui.breakActionBtn.addEventListener('click', handleBreakAction);
   ui.resetBtn.addEventListener('click', reset);
   ui.muteBtn.addEventListener('click', () => ui.toggleSound());
   ui.beepSoundCheckbox.addEventListener('change', () => ui.syncSoundUI());
 
-  const bindNumericInput = (input: HTMLInputElement, minValue: number): void => {
-    input.addEventListener('input', () => {
-      ui.clampInput(input, minValue);
-      ui.renderSnapshot(engine.getSnapshot(ui.getFormConfig()));
-    });
-  };
+  ui.preWorkoutInput.addEventListener('input', () => {
+    ui.clampInput(ui.preWorkoutInput, 0);
+    refreshIdlePreview();
+  });
 
-  bindNumericInput(ui.preWorkoutInput, 0);
-  bindNumericInput(ui.workTimeInput, 1);
-  bindNumericInput(ui.restTimeInput, 1);
-  bindNumericInput(ui.repetitionsInput, 1);
+  ui.workoutNameInput.addEventListener('input', () => ui.updateRenameButtonState());
 
-  ui.presetNameInput.addEventListener('input', () => ui.updateRenameButtonState());
+  ui.workoutSelect.addEventListener('change', async () => {
+    const selected = ui.workoutSelect.value;
+    const workout = ui.getWorkout(selected);
+    if (!selected || !workout) return;
 
-  ui.presetSelect.addEventListener('change', async () => {
-    const selected = ui.presetSelect.value;
-    const preset = ui.getPreset(selected);
-    if (!selected || !preset) return;
-
-    ui.presetNameInput.value = selected;
-    ui.applyWorkoutToForm(preset);
+    ui.workoutNameInput.value = selected;
+    ui.applyWorkoutToForm(workout);
     ui.updateRenameButtonState();
-    ui.renderSnapshot(engine.getSnapshot(ui.getFormConfig()));
+    refreshIdlePreview();
 
     try {
-      const data = await api.setActivePreset(selected);
+      const data = await api.setActiveWorkout(selected);
       if (data.success) {
-        ui.renderPresets(data, { applyActiveToForm: false });
+        ui.renderWorkouts(data, { applyActiveToForm: false });
       }
     } catch (err) {
-      console.error('Failed to update active preset:', err);
+      console.error('Failed to update active workout:', err);
     }
   });
 
-  ui.savePresetBtn.addEventListener('click', async () => {
-    const name = ui.presetNameInput.value.trim();
+  ui.saveWorkoutBtn.addEventListener('click', async () => {
+    const name = ui.workoutNameInput.value.trim();
     if (!name) {
-      ui.showStatus('Please enter a preset name before saving.', true);
-      ui.presetNameInput.focus();
+      ui.showStatus('Please enter a workout name before saving.', true);
+      ui.workoutNameInput.focus();
       return;
     }
 
     try {
-      const data = await api.savePreset(name, ui.getFormConfig());
+      const data = await api.saveWorkout(name, ui.getFormConfig());
       if (!data.success) {
-        ui.showStatus(data.errors?.join(', ') || 'Failed to save preset.', true);
+        ui.showStatus(data.errors?.join(', ') || 'Failed to save workout.', true);
         return;
       }
-      ui.renderPresets(data);
-      ui.renderSnapshot(engine.getSnapshot(ui.getFormConfig()));
-      ui.showStatus(`Saved "${data.activePreset}".`);
+      ui.renderWorkouts(data);
+      refreshIdlePreview();
+      ui.showStatus(`Saved "${data.activeWorkout}".`);
     } catch (err) {
-      console.error('Failed to save preset:', err);
-      ui.showStatus('Failed to save preset.', true);
+      console.error('Failed to save workout:', err);
+      ui.showStatus('Failed to save workout.', true);
     }
   });
 
-  ui.renamePresetBtn.addEventListener('click', async () => {
-    const oldName = ui.presetSelect.value;
-    const newName = ui.presetNameInput.value.trim();
+  ui.renameWorkoutBtn.addEventListener('click', async () => {
+    const oldName = ui.workoutSelect.value;
+    const newName = ui.workoutNameInput.value.trim();
     if (!oldName || !newName || oldName === newName) return;
 
     try {
-      const data = await api.renamePreset(oldName, newName);
+      const data = await api.renameWorkout(oldName, newName);
       if (!data.success) {
-        ui.showStatus(data.errors?.join(', ') || 'Failed to rename preset.', true);
+        ui.showStatus(data.errors?.join(', ') || 'Failed to rename workout.', true);
         return;
       }
-      // Keep any unsaved form edits intact while updating the preset label
-      ui.renderPresets(data, { applyActiveToForm: false });
-      ui.showStatus(`Renamed "${oldName}" to "${data.activePreset}".`);
+      // Keep any unsaved form edits intact while updating the workout label
+      ui.renderWorkouts(data, { applyActiveToForm: false });
+      ui.showStatus(`Renamed "${oldName}" to "${data.activeWorkout}".`);
     } catch (err) {
-      console.error('Failed to rename preset:', err);
-      ui.showStatus('Failed to rename preset.', true);
+      console.error('Failed to rename workout:', err);
+      ui.showStatus('Failed to rename workout.', true);
     }
   });
 
-  ui.deletePresetBtn.addEventListener('click', async () => {
-    const name = ui.presetSelect.value;
-    if (!name || ui.getPresetCount() <= 1) return;
+  ui.deleteWorkoutBtn.addEventListener('click', async () => {
+    const name = ui.workoutSelect.value;
+    if (!name || ui.getWorkoutCount() <= 1) return;
 
     try {
-      const data = await api.deletePreset(name);
+      const data = await api.deleteWorkout(name);
       if (!data.success) {
-        ui.showStatus(data.errors?.join(', ') || 'Failed to delete preset.', true);
+        ui.showStatus(data.errors?.join(', ') || 'Failed to delete workout.', true);
         return;
       }
-      ui.renderPresets(data);
-      ui.renderSnapshot(engine.getSnapshot(ui.getFormConfig()));
+      ui.renderWorkouts(data);
+      refreshIdlePreview();
       ui.showStatus(`Deleted "${name}".`);
     } catch (err) {
-      console.error('Failed to delete preset:', err);
-      ui.showStatus('Failed to delete preset.', true);
+      console.error('Failed to delete workout:', err);
+      ui.showStatus('Failed to delete workout.', true);
     }
   });
 
@@ -157,11 +166,16 @@ function bootstrap(): void {
 
     if (event.code === 'Space') {
       event.preventDefault();
-      if (engine.running && !engine.paused) {
+      if (engine.waitingForManualContinue) {
+        engine.continueFromBreak();
+      } else if (engine.running && !engine.paused) {
         pause();
       } else {
         startOrResume();
       }
+    } else if (event.code === 'Enter' && engine.waitingForManualContinue) {
+      event.preventDefault();
+      engine.continueFromBreak();
     } else if (event.code === 'KeyR') {
       event.preventDefault();
       reset();
@@ -179,17 +193,17 @@ function bootstrap(): void {
   });
 
   ui.syncSoundUI();
-  ui.renderSnapshot(engine.getSnapshot(ui.getFormConfig()));
+  refreshIdlePreview();
 
   void api
     .fetchConfig()
     .then((store) => {
-      ui.renderPresets(store);
-      ui.renderSnapshot(engine.getSnapshot(ui.getFormConfig()));
+      ui.renderWorkouts(store);
+      refreshIdlePreview();
     })
     .catch((err) => {
       console.error('Failed to load config:', err);
-      ui.showStatus('Could not load saved presets from server.', true);
+      ui.showStatus('Could not load saved workouts from server.', true);
     });
 }
 
