@@ -217,19 +217,19 @@ button:disabled {
     cursor: pointer;
 }
 
-.preset-row {
+.workout-row {
     display: flex;
     gap: 0.5rem;
     align-items: stretch;
 }
 
-.preset-row select,
-.preset-row input[type="text"] {
+.workout-row select,
+.workout-row input[type="text"] {
     flex: 1;
     min-width: 0;
 }
 
-.preset-row button {
+.workout-row button {
     border-radius: 8px;
     padding: 0.65rem 1rem;
     font-size: 0.95rem;
@@ -453,7 +453,7 @@ button:disabled {
         padding: 1.25rem;
     }
 
-    .preset-row {
+    .workout-row {
         flex-direction: column;
     }
 

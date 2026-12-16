@@ -101,6 +101,10 @@ function bootstrap(): void {
       ui.workoutNameInput.focus();
       return;
     }
+    if (!ui.hasValidFormValues()) {
+      ui.showStatus('Please set valid values for all blocks and breaks before saving.', true);
+      return;
+    }
 
     try {
       const data = await api.saveWorkout(name, ui.getFormConfig());
@@ -167,7 +171,7 @@ function bootstrap(): void {
     if (event.code === 'Space') {
       event.preventDefault();
       if (engine.waitingForManualContinue) {
-        engine.continueFromBreak();
+        handleBreakAction();
       } else if (engine.running && !engine.paused) {
         pause();
       } else {
@@ -175,7 +179,7 @@ function bootstrap(): void {
       }
     } else if (event.code === 'Enter' && engine.waitingForManualContinue) {
       event.preventDefault();
-      engine.continueFromBreak();
+      handleBreakAction();
     } else if (event.code === 'KeyR') {
       event.preventDefault();
       reset();

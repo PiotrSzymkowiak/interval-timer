@@ -35,6 +35,10 @@ export interface ConfigStore {
   deleteWorkout(name: unknown): StoreResult;
 }
 
+function isIntInRange(value: unknown, min: number, max: number): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+}
+
 export function validateWorkoutName(name: unknown): NameValidationResult {
   if (typeof name !== 'string') {
     return { valid: false, error: 'Workout name must be a string' };
@@ -57,19 +61,14 @@ function validateBreakAfter(
   blockIndex: number
 ): { valid: true; normalized: BreakConfig } | { valid: false; error: string } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { valid: false, error: `Block ${blockIndex + 1} must specify a breakAfter transition` };
+    return { valid: false, error: `Block ${blockIndex + 1} must specify a breakAfter configuration` };
   }
   const record = raw as Record<string, unknown>;
   if (record.mode === 'manual') {
     return { valid: true, normalized: { mode: 'manual' } };
   }
   if (record.mode === 'timed') {
-    if (
-      typeof record.duration !== 'number' ||
-      !Number.isInteger(record.duration) ||
-      record.duration < 1 ||
-      record.duration > 86400
-    ) {
+    if (!isIntInRange(record.duration, 1, 86400)) {
       return {
         valid: false,
         error: `Block ${blockIndex + 1} timed break duration must be an integer between 1 and 86400`
@@ -83,6 +82,69 @@ function validateBreakAfter(
   };
 }
 
+function validateBlock(
+  rawBlock: unknown,
+  index: number,
+  isLastBlock: boolean
+): { valid: true; normalized: BlockConfig } | { valid: false; errors: string[] } {
+  const errors: string[] = [];
+  if (!rawBlock || typeof rawBlock !== 'object' || Array.isArray(rawBlock)) {
+    return { valid: false, errors: [`Block ${index + 1} must be an object`] };
+  }
+
+  const b = rawBlock as Record<string, unknown>;
+  if (!isIntInRange(b.workTime, 1, 86400)) {
+    errors.push(`Block ${index + 1} workTime must be an integer between 1 and 86400`);
+  }
+  if (!isIntInRange(b.restTime, 1, 86400)) {
+    errors.push(`Block ${index + 1} restTime must be an integer between 1 and 86400`);
+  }
+  if (!isIntInRange(b.repetitions, 1, 1000)) {
+    errors.push(`Block ${index + 1} repetitions must be an integer between 1 and 1000`);
+  }
+
+  let trimmedLabel: string | undefined;
+  if (b.label !== undefined) {
+    if (typeof b.label !== 'string') {
+      errors.push(`Block ${index + 1} label must be a string`);
+    } else {
+      const trimmed = b.label.trim();
+      if (trimmed.length > 60) {
+        errors.push(`Block ${index + 1} label must be 60 characters or fewer`);
+      } else if (trimmed.length > 0) {
+        trimmedLabel = trimmed;
+      }
+    }
+  }
+
+  let breakAfter: BreakConfig | undefined;
+  if (!isLastBlock) {
+    const breakCheck = validateBreakAfter(b.breakAfter, index);
+    if (!breakCheck.valid) {
+      errors.push(breakCheck.error);
+    } else {
+      breakAfter = breakCheck.normalized;
+    }
+  }
+
+  if (errors.length > 0) {
+    return { valid: false, errors };
+  }
+
+  const normalized: BlockConfig = {
+    workTime: b.workTime as number,
+    restTime: b.restTime as number,
+    repetitions: b.repetitions as number
+  };
+  if (trimmedLabel !== undefined) {
+    normalized.label = trimmedLabel;
+  }
+  if (breakAfter !== undefined) {
+    normalized.breakAfter = breakAfter;
+  }
+  return { valid: true, normalized };
+}
+
 export function validateWorkoutConfig(config: unknown): WorkoutValidationResult {
   const errors: string[] = [];
   if (!config || typeof config !== 'object' || Array.isArray(config)) {
@@ -92,12 +154,7 @@ export function validateWorkoutConfig(config: unknown): WorkoutValidationResult 
   const record = config as Record<string, unknown>;
   const { preWorkoutTime, beepSound, blocks } = record;
 
-  if (
-    typeof preWorkoutTime !== 'number' ||
-    !Number.isInteger(preWorkoutTime) ||
-    preWorkoutTime < 0 ||
-    preWorkoutTime > 86400
-  ) {
+  if (!isIntInRange(preWorkoutTime, 0, 86400)) {
     errors.push('preWorkoutTime must be an integer between 0 and 86400');
   }
   if (typeof beepSound !== 'boolean') {
@@ -110,64 +167,12 @@ export function validateWorkoutConfig(config: unknown): WorkoutValidationResult 
 
   const normalizedBlocks: BlockConfig[] = [];
   for (let i = 0; i < blocks.length; i++) {
-    const rawBlock = blocks[i];
-    if (!rawBlock || typeof rawBlock !== 'object' || Array.isArray(rawBlock)) {
-      errors.push(`Block ${i + 1} must be an object`);
-      continue;
+    const blockCheck = validateBlock(blocks[i], i, i === blocks.length - 1);
+    if (!blockCheck.valid) {
+      errors.push(...blockCheck.errors);
+    } else {
+      normalizedBlocks.push(blockCheck.normalized);
     }
-    const b = rawBlock as Record<string, unknown>;
-    if (typeof b.workTime !== 'number' || !Number.isInteger(b.workTime) || b.workTime < 1 || b.workTime > 86400) {
-      errors.push(`Block ${i + 1} workTime must be an integer between 1 and 86400`);
-    }
-    if (typeof b.restTime !== 'number' || !Number.isInteger(b.restTime) || b.restTime < 1 || b.restTime > 86400) {
-      errors.push(`Block ${i + 1} restTime must be an integer between 1 and 86400`);
-    }
-    if (
-      typeof b.repetitions !== 'number' ||
-      !Number.isInteger(b.repetitions) ||
-      b.repetitions < 1 ||
-      b.repetitions > 1000
-    ) {
-      errors.push(`Block ${i + 1} repetitions must be an integer between 1 and 1000`);
-    }
-
-    let trimmedLabel: string | undefined;
-    if (b.label !== undefined) {
-      if (typeof b.label !== 'string') {
-        errors.push(`Block ${i + 1} label must be a string`);
-      } else {
-        const trimmed = b.label.trim();
-        if (trimmed.length > 60) {
-          errors.push(`Block ${i + 1} label must be 60 characters or fewer`);
-        } else if (trimmed.length > 0) {
-          trimmedLabel = trimmed;
-        }
-      }
-    }
-
-    const isLastBlock = i === blocks.length - 1;
-    let breakAfter: BreakConfig | undefined;
-    if (!isLastBlock) {
-      const breakCheck = validateBreakAfter(b.breakAfter, i);
-      if (!breakCheck.valid) {
-        errors.push(breakCheck.error);
-      } else {
-        breakAfter = breakCheck.normalized;
-      }
-    }
-
-    const normalizedBlock: BlockConfig = {
-      workTime: b.workTime as number,
-      restTime: b.restTime as number,
-      repetitions: b.repetitions as number
-    };
-    if (trimmedLabel !== undefined) {
-      normalizedBlock.label = trimmedLabel;
-    }
-    if (breakAfter !== undefined) {
-      normalizedBlock.breakAfter = breakAfter;
-    }
-    normalizedBlocks.push(normalizedBlock);
   }
 
   if (errors.length > 0) {
@@ -200,25 +205,17 @@ function createDefaultStore(): WorkoutStore {
 
 function migrateLegacyFlatWorkout(raw: Record<string, unknown>): WorkoutConfig {
   const candidate: WorkoutConfig = {
-    preWorkoutTime:
-      typeof raw.preWorkoutTime === 'number' && Number.isInteger(raw.preWorkoutTime)
-        ? raw.preWorkoutTime
-        : DEFAULT_WORKOUT.preWorkoutTime,
+    preWorkoutTime: isIntInRange(raw.preWorkoutTime, 0, 86400)
+      ? raw.preWorkoutTime
+      : DEFAULT_WORKOUT.preWorkoutTime,
     beepSound: typeof raw.beepSound === 'boolean' ? raw.beepSound : DEFAULT_WORKOUT.beepSound,
     blocks: [
       {
-        workTime:
-          typeof raw.workTime === 'number' && Number.isInteger(raw.workTime)
-            ? raw.workTime
-            : DEFAULT_BLOCK.workTime,
-        restTime:
-          typeof raw.restTime === 'number' && Number.isInteger(raw.restTime)
-            ? raw.restTime
-            : DEFAULT_BLOCK.restTime,
-        repetitions:
-          typeof raw.repetitions === 'number' && Number.isInteger(raw.repetitions)
-            ? raw.repetitions
-            : DEFAULT_BLOCK.repetitions
+        workTime: isIntInRange(raw.workTime, 1, 86400) ? raw.workTime : DEFAULT_BLOCK.workTime,
+        restTime: isIntInRange(raw.restTime, 1, 86400) ? raw.restTime : DEFAULT_BLOCK.restTime,
+        repetitions: isIntInRange(raw.repetitions, 1, 1000)
+          ? raw.repetitions
+          : DEFAULT_BLOCK.repetitions
       }
     ]
   };
