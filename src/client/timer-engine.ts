@@ -200,15 +200,11 @@ export class TimerEngine {
     const elapsedInBreak = this.computePhaseElapsedSeconds(remainingMs);
     const skippedSeconds = Math.max(0, this.currentPhaseDuration - elapsedInBreak);
 
-    const hasNextBlock = this.currentBlockIndex + 1 < this.activeWorkout.blocks.length;
-    const addedGetReadySec =
-      hasNextBlock && this.activeWorkout.getReadyTime > 0 ? this.activeWorkout.getReadyTime : 0;
-
     this.clearInterval();
     this.completedPhaseSeconds += elapsedInBreak;
-    this.targetDeltaSeconds += addedGetReadySec - skippedSeconds;
+    this.targetDeltaSeconds -= skippedSeconds;
     this.elapsedTotalTime = this.completedPhaseSeconds;
-    this.advancePhase(true);
+    this.advancePhase({ userExitedBreak: true, addGetReadyToTarget: true });
   }
 
   continueFromBreak(): void {
@@ -221,7 +217,7 @@ export class TimerEngine {
     this.completedPhaseSeconds += actualBreakSec;
     this.targetDeltaSeconds += actualBreakSec;
     this.elapsedTotalTime = this.completedPhaseSeconds;
-    this.advancePhase(true);
+    this.advancePhase({ userExitedBreak: true });
   }
 
   reset(workout?: WorkoutConfig): void {
@@ -335,15 +331,21 @@ export class TimerEngine {
     this.startInterval();
   }
 
-  private advancePhase(userExitedBreak = false): void {
+  private advancePhase(
+    options: { userExitedBreak?: boolean; addGetReadyToTarget?: boolean } = {}
+  ): void {
     const next = getNextPhase({
       currentPhase: this.currentPhase,
       currentBlockIndex: this.currentBlockIndex,
       currentRep: this.currentRep,
       blocks: this.activeWorkout.blocks,
       getReadyTime: this.activeWorkout.getReadyTime,
-      userExitedBreak
+      userExitedBreak: options.userExitedBreak ?? false
     });
+
+    if (options.addGetReadyToTarget && next.phase === 'Get Ready') {
+      this.targetDeltaSeconds += next.duration;
+    }
 
     this.currentBlockIndex = next.nextBlockIndex;
     this.currentRep = next.nextRep;
