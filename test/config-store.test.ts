@@ -48,9 +48,41 @@ test('validateWorkoutConfig validates multi-block workouts and rejects invalid b
     false
   );
 
+  // Invalid getReadyTime
+  assert.equal(
+    validateWorkoutConfig({
+      preWorkoutTime: 10,
+      getReadyTime: -1,
+      beepSound: true,
+      blocks: [{ workTime: 45, restTime: 15, repetitions: 5 }]
+    }).valid,
+    false
+  );
+  assert.equal(
+    validateWorkoutConfig({
+      preWorkoutTime: 10,
+      getReadyTime: 2.5,
+      beepSound: true,
+      blocks: [{ workTime: 45, restTime: 15, repetitions: 5 }]
+    }).valid,
+    false
+  );
+
+  // Omitted getReadyTime defaults to 5 for backward compatibility with saved workouts
+  const defaulted = validateWorkoutConfig({
+    preWorkoutTime: 10,
+    beepSound: true,
+    blocks: [{ workTime: 45, restTime: 15, repetitions: 5 }]
+  });
+  assert.equal(defaulted.valid, true);
+  if (defaulted.valid) {
+    assert.equal(defaulted.normalized.getReadyTime, 5);
+  }
+
   // Valid multi-block workout (strips breakAfter from final block, trims label)
   const ok = validateWorkoutConfig({
     preWorkoutTime: 10,
+    getReadyTime: 0,
     beepSound: true,
     blocks: [
       {
@@ -73,6 +105,7 @@ test('validateWorkoutConfig validates multi-block workouts and rejects invalid b
   if (ok.valid) {
     assert.deepEqual(ok.normalized, {
       preWorkoutTime: 10,
+      getReadyTime: 0,
       beepSound: true,
       blocks: [
         {
@@ -115,6 +148,7 @@ test('auto-migrates legacy v0 flat and v1 presets config.json into v2 multi-bloc
     assert.equal(loadedV0.activeWorkout, 'Default');
     assert.deepEqual(loadedV0.workouts.Default, {
       preWorkoutTime: 5,
+      getReadyTime: 5,
       beepSound: false,
       blocks: [{ workTime: 45, restTime: 15, repetitions: 6 }]
     });
@@ -136,6 +170,7 @@ test('auto-migrates legacy v0 flat and v1 presets config.json into v2 multi-bloc
     assert.deepEqual(Object.keys(loadedV1.workouts), ['90/20x8', '45/15x10']);
     assert.deepEqual(loadedV1.workouts['45/15x10'], {
       preWorkoutTime: 10,
+      getReadyTime: 5,
       beepSound: true,
       blocks: [{ workTime: 45, restTime: 15, repetitions: 10 }]
     });

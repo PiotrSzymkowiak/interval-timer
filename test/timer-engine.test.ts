@@ -22,6 +22,7 @@ test('TimerEngine adjusts targetTotalTime down when skipping a Timed Break and c
 
   const workout: WorkoutConfig = {
     preWorkoutTime: 0,
+    getReadyTime: 0,
     beepSound: true,
     blocks: [
       {
@@ -93,6 +94,7 @@ test('TimerEngine counts up during Manual Break, freezes on Pause, and adds actu
 
   const workout: WorkoutConfig = {
     preWorkoutTime: 0,
+    getReadyTime: 0,
     beepSound: true,
     blocks: [
       {
@@ -163,4 +165,238 @@ test('TimerEngine counts up during Manual Break, freezes on Pause, and adds actu
   assert.equal(snap.isCompleted, true);
   assert.equal(snap.elapsedTotalTime, 45);
   assert.equal(snap.targetTotalTime, 45);
+});
+
+test('TimerEngine enters Get Ready on Skip Break, adjusts targetTotalTime, and skips Get Ready on natural Timed Break end', () => {
+  let fakeNow = 1000;
+  const phasesStarted: TimerPhase[] = [];
+  const beepSeconds: number[] = [];
+
+  const engine = new TimerEngine(
+    {
+      onUpdate: () => {},
+      onPhaseStart: (phase) => phasesStarted.push(phase),
+      onCountdownBeep: (sec) => beepSeconds.push(sec),
+      onComplete: () => {}
+    },
+    { now: () => fakeNow, autoInterval: false }
+  );
+
+  const workout: WorkoutConfig = {
+    preWorkoutTime: 0,
+    getReadyTime: 5,
+    beepSound: true,
+    blocks: [
+      {
+        label: 'Block 1',
+        workTime: 10,
+        restTime: 5,
+        repetitions: 1,
+        breakAfter: { mode: 'timed', duration: 60 }
+      },
+      {
+        label: 'Block 2',
+        workTime: 20,
+        restTime: 5,
+        repetitions: 1,
+        breakAfter: { mode: 'timed', duration: 10 }
+      },
+      {
+        label: 'Block 3',
+        workTime: 10,
+        restTime: 5,
+        repetitions: 1
+      }
+    ]
+  };
+
+  // Planned total excludes Get Ready for timed breaks: 10 + 60 + 20 + 10 + 10 = 110s
+  engine.start(workout);
+  assert.equal(engine.getSnapshot().targetTotalTime, 110);
+
+  // Block 1 Work (10s) -> Timed Break (60s)
+  fakeNow += 10_000;
+  engine.tick();
+  assert.equal(engine.getSnapshot().currentPhase, 'Break');
+
+  // Spend 15s in Timed Break, then Skip Break (skips 45s, adds 5s Get Ready -> target = 110 - 45 + 5 = 70s)
+  fakeNow += 15_000;
+  engine.tick();
+  engine.skipBreak();
+  let snap = engine.getSnapshot();
+  assert.equal(snap.currentPhase, 'Get Ready');
+  assert.equal(snap.displaySeconds, 5);
+  assert.equal(snap.currentBlockIndex, 1);
+  assert.equal(snap.currentRep, 0);
+  assert.equal(snap.elapsedTotalTime, 25);
+  assert.equal(snap.targetTotalTime, 70);
+
+  // Tick through Get Ready (5s) -> emits 3-2-1 beeps then enters Block 2 Work
+  beepSeconds.length = 0;
+  for (let i = 0; i < 5; i++) {
+    fakeNow += 1000;
+    engine.tick();
+  }
+  assert.deepEqual(beepSeconds, [3, 2, 1]);
+  snap = engine.getSnapshot();
+  assert.equal(snap.currentPhase, 'Work');
+  assert.equal(snap.currentBlockIndex, 1);
+  assert.equal(snap.elapsedTotalTime, 30);
+  assert.equal(snap.targetTotalTime, 70);
+
+  // Finish Block 2 Work (20s) -> Timed Break (10s)
+  fakeNow += 20_000;
+  engine.tick();
+  assert.equal(engine.getSnapshot().currentPhase, 'Break');
+
+  // Let second Timed Break expire naturally (10s) -> goes straight to Block 3 Work (no Get Ready)
+  fakeNow += 10_000;
+  engine.tick();
+  snap = engine.getSnapshot();
+  assert.equal(snap.currentPhase, 'Work');
+  assert.equal(snap.currentBlockIndex, 2);
+  assert.equal(snap.elapsedTotalTime, 60);
+  assert.equal(snap.targetTotalTime, 70);
+
+  // Finish Block 3 Work (10s) -> Workout Complete! elapsed === target === 70
+  fakeNow += 10_000;
+  engine.tick();
+  snap = engine.getSnapshot();
+  assert.equal(snap.isCompleted, true);
+  assert.equal(snap.elapsedTotalTime, 70);
+  assert.equal(snap.targetTotalTime, 70);
+  assert.deepEqual(phasesStarted, ['Work', 'Break', 'Get Ready', 'Work', 'Break', 'Work']);
+});
+
+test('TimerEngine includes Get Ready up front for Manual Break, supports Pause/Resume during Get Ready, and completes accurately', () => {
+  let fakeNow = 2000;
+  const engine = new TimerEngine(
+    {
+      onUpdate: () => {},
+      onPhaseStart: () => {},
+      onCountdownBeep: () => {},
+      onComplete: () => {}
+    },
+    { now: () => fakeNow, autoInterval: false }
+  );
+
+  const workout: WorkoutConfig = {
+    preWorkoutTime: 0,
+    getReadyTime: 5,
+    beepSound: true,
+    blocks: [
+      {
+        label: 'Part 1',
+        workTime: 10,
+        restTime: 5,
+        repetitions: 1,
+        breakAfter: { mode: 'manual' }
+      },
+      {
+        label: 'Part 2',
+        workTime: 15,
+        restTime: 5,
+        repetitions: 1
+      }
+    ]
+  };
+
+  // Planned total includes 5s Get Ready for manual break: 10 + 5 + 15 = 30s
+  engine.start(workout);
+  assert.equal(engine.getSnapshot().targetTotalTime, 30);
+
+  // Finish Block 0 -> Manual Break
+  fakeNow += 10_000;
+  engine.tick();
+  assert.equal(engine.getSnapshot().currentPhase, 'Break');
+
+  // Wait 12s in Manual Break -> target grows live to 42s, then Continue -> Get Ready (5s)
+  fakeNow += 12_000;
+  engine.tick();
+  assert.equal(engine.getSnapshot().targetTotalTime, 42);
+  engine.continueFromBreak();
+
+  let snap = engine.getSnapshot();
+  assert.equal(snap.currentPhase, 'Get Ready');
+  assert.equal(snap.displaySeconds, 5);
+  assert.equal(snap.currentBlockIndex, 1);
+  assert.equal(snap.currentRep, 0);
+  assert.equal(snap.elapsedTotalTime, 22);
+  assert.equal(snap.targetTotalTime, 42);
+
+  // Advance 2s into Get Ready, pause for 10s, resume, finish remaining 3s
+  fakeNow += 2_000;
+  engine.tick();
+  assert.equal(engine.getSnapshot().displaySeconds, 3);
+  assert.equal(engine.getSnapshot().elapsedTotalTime, 24);
+
+  engine.pause();
+  fakeNow += 10_000;
+  engine.tick();
+  assert.equal(engine.getSnapshot().displaySeconds, 3);
+  assert.equal(engine.getSnapshot().elapsedTotalTime, 24);
+
+  engine.resume();
+  fakeNow += 3_000;
+  engine.tick();
+  snap = engine.getSnapshot();
+  assert.equal(snap.currentPhase, 'Work');
+  assert.equal(snap.elapsedTotalTime, 27);
+  assert.equal(snap.targetTotalTime, 42);
+
+  // Finish Block 1 Work (15s) -> Workout Complete! elapsed === target === 42
+  fakeNow += 15_000;
+  engine.tick();
+  snap = engine.getSnapshot();
+  assert.equal(snap.isCompleted, true);
+  assert.equal(snap.elapsedTotalTime, 42);
+  assert.equal(snap.targetTotalTime, 42);
+});
+
+test('TimerEngine runs full Get Ready and increases targetTotalTime when skipping a Timed Break with fewer than getReadyTime seconds left', () => {
+  let fakeNow = 1000;
+  const engine = new TimerEngine(
+    {
+      onUpdate: () => {},
+      onPhaseStart: () => {},
+      onCountdownBeep: () => {},
+      onComplete: () => {}
+    },
+    { now: () => fakeNow, autoInterval: false }
+  );
+
+  const workout: WorkoutConfig = {
+    preWorkoutTime: 0,
+    getReadyTime: 5,
+    beepSound: true,
+    blocks: [
+      { workTime: 10, restTime: 5, repetitions: 1, breakAfter: { mode: 'timed', duration: 10 } },
+      { workTime: 10, restTime: 5, repetitions: 1 }
+    ]
+  };
+
+  // Planned: 10 + 10 + 10 = 30s
+  engine.start(workout);
+  fakeNow += 10_000;
+  engine.tick(); // enters 10s Timed Break
+
+  // Wait 8s (only 2s left), then Skip Break -> adds 5s Get Ready, skips 2s => target = 30 - 2 + 5 = 33s
+  fakeNow += 8_000;
+  engine.tick();
+  engine.skipBreak();
+  let snap = engine.getSnapshot();
+  assert.equal(snap.currentPhase, 'Get Ready');
+  assert.equal(snap.displaySeconds, 5);
+  assert.equal(snap.elapsedTotalTime, 18);
+  assert.equal(snap.targetTotalTime, 33);
+
+  // Finish 5s Get Ready + 10s Work -> Workout Complete! elapsed === target === 33
+  fakeNow += 5_000;
+  engine.tick();
+  fakeNow += 10_000;
+  engine.tick();
+  snap = engine.getSnapshot();
+  assert.equal(snap.isCompleted, true);
+  assert.equal(snap.elapsedTotalTime, 33);
+  assert.equal(snap.targetTotalTime, 33);
 });

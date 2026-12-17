@@ -12,6 +12,7 @@ export interface BlockConfig {
 
 export interface WorkoutConfig {
   preWorkoutTime: number;
+  getReadyTime: number;
   beepSound: boolean;
   blocks: BlockConfig[];
 }
@@ -21,7 +22,7 @@ export interface WorkoutStore {
   workouts: Record<string, WorkoutConfig>;
 }
 
-export type TimerPhase = 'Ready' | 'Pre-workout' | 'Work' | 'Rest' | 'Break' | 'Workout Complete!';
+export type TimerPhase = 'Ready' | 'Pre-workout' | 'Get Ready' | 'Work' | 'Rest' | 'Break' | 'Workout Complete!';
 
 export interface PhaseTransition {
   phase: TimerPhase;

@@ -33,6 +33,7 @@ export interface TimerEngineOptions {
 
 const FALLBACK_WORKOUT: WorkoutConfig = {
   preWorkoutTime: 10,
+  getReadyTime: 5,
   beepSound: true,
   blocks: [{ workTime: 90, restTime: 20, repetitions: 8 }]
 };
@@ -40,6 +41,7 @@ const FALLBACK_WORKOUT: WorkoutConfig = {
 function cloneWorkout(workout: WorkoutConfig): WorkoutConfig {
   return {
     preWorkoutTime: workout.preWorkoutTime,
+    getReadyTime: workout.getReadyTime,
     beepSound: workout.beepSound,
     blocks: workout.blocks.map((b) => ({
       ...b,
@@ -198,11 +200,15 @@ export class TimerEngine {
     const elapsedInBreak = this.computePhaseElapsedSeconds(remainingMs);
     const skippedSeconds = Math.max(0, this.currentPhaseDuration - elapsedInBreak);
 
+    const hasNextBlock = this.currentBlockIndex + 1 < this.activeWorkout.blocks.length;
+    const addedGetReadySec =
+      hasNextBlock && this.activeWorkout.getReadyTime > 0 ? this.activeWorkout.getReadyTime : 0;
+
     this.clearInterval();
     this.completedPhaseSeconds += elapsedInBreak;
-    this.targetDeltaSeconds -= skippedSeconds;
+    this.targetDeltaSeconds += addedGetReadySec - skippedSeconds;
     this.elapsedTotalTime = this.completedPhaseSeconds;
-    this.advancePhase();
+    this.advancePhase(true);
   }
 
   continueFromBreak(): void {
@@ -215,7 +221,7 @@ export class TimerEngine {
     this.completedPhaseSeconds += actualBreakSec;
     this.targetDeltaSeconds += actualBreakSec;
     this.elapsedTotalTime = this.completedPhaseSeconds;
-    this.advancePhase();
+    this.advancePhase(true);
   }
 
   reset(workout?: WorkoutConfig): void {
@@ -329,12 +335,14 @@ export class TimerEngine {
     this.startInterval();
   }
 
-  private advancePhase(): void {
+  private advancePhase(userExitedBreak = false): void {
     const next = getNextPhase({
       currentPhase: this.currentPhase,
       currentBlockIndex: this.currentBlockIndex,
       currentRep: this.currentRep,
-      blocks: this.activeWorkout.blocks
+      blocks: this.activeWorkout.blocks,
+      getReadyTime: this.activeWorkout.getReadyTime,
+      userExitedBreak
     });
 
     this.currentBlockIndex = next.nextBlockIndex;

@@ -1,12 +1,14 @@
 import type { BlockConfig, PhaseTransition, TimerPhase, WorkoutConfig } from './types.ts';
 
-export type WorkoutDurationInput = Pick<WorkoutConfig, 'preWorkoutTime' | 'blocks'>;
+export type WorkoutDurationInput = Pick<WorkoutConfig, 'preWorkoutTime' | 'getReadyTime' | 'blocks'>;
 
 export interface NextPhaseInput {
   currentPhase: TimerPhase;
   currentBlockIndex: number;
   currentRep: number;
   blocks: BlockConfig[];
+  getReadyTime?: number;
+  userExitedBreak?: boolean;
 }
 
 export function calculateBlockDuration(block: BlockConfig): number {
@@ -16,8 +18,13 @@ export function calculateBlockDuration(block: BlockConfig): number {
   return work * reps + rest * Math.max(0, reps - 1);
 }
 
-export function calculateTargetTotalTime({ preWorkoutTime, blocks }: WorkoutDurationInput): number {
+export function calculateTargetTotalTime({
+  preWorkoutTime,
+  getReadyTime,
+  blocks
+}: WorkoutDurationInput): number {
   const pre = Math.max(0, Number(preWorkoutTime) || 0);
+  const getReady = Math.max(0, Number(getReadyTime) || 0);
   let total = pre;
 
   for (let i = 0; i < blocks.length; i++) {
@@ -25,8 +32,12 @@ export function calculateTargetTotalTime({ preWorkoutTime, blocks }: WorkoutDura
     total += calculateBlockDuration(block);
 
     const hasNextBlock = i < blocks.length - 1;
-    if (hasNextBlock && block.breakAfter && block.breakAfter.mode === 'timed') {
-      total += Math.max(0, Number(block.breakAfter.duration) || 0);
+    if (hasNextBlock && block.breakAfter) {
+      if (block.breakAfter.mode === 'timed') {
+        total += Math.max(0, Number(block.breakAfter.duration) || 0);
+      } else if (block.breakAfter.mode === 'manual') {
+        total += getReady;
+      }
     }
   }
 
@@ -37,7 +48,9 @@ export function getNextPhase({
   currentPhase,
   currentBlockIndex,
   currentRep,
-  blocks
+  blocks,
+  getReadyTime = 0,
+  userExitedBreak = false
 }: NextPhaseInput): PhaseTransition {
   const block = blocks[currentBlockIndex];
   if (!block) {
@@ -51,7 +64,7 @@ export function getNextPhase({
     };
   }
 
-  if (currentPhase === 'Pre-workout') {
+  if (currentPhase === 'Pre-workout' || currentPhase === 'Get Ready') {
     return {
       phase: 'Work',
       duration: block.workTime,
@@ -132,6 +145,17 @@ export function getNextPhase({
     const nextBlockIndex = currentBlockIndex + 1;
     const nextBlock = blocks[nextBlockIndex];
     if (nextBlock) {
+      const safeGetReady = Math.max(0, Number(getReadyTime) || 0);
+      if (userExitedBreak && safeGetReady > 0) {
+        return {
+          phase: 'Get Ready',
+          duration: safeGetReady,
+          breakMode: null,
+          nextBlockIndex,
+          nextRep: 0,
+          completed: false
+        };
+      }
       return {
         phase: 'Work',
         duration: nextBlock.workTime,

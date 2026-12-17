@@ -7,8 +7,10 @@ export const DEFAULT_BLOCK: Readonly<BlockConfig> = Object.freeze({
   restTime: 20,
   repetitions: 8
 });
+export const DEFAULT_GET_READY_TIME = 5;
 export const DEFAULT_WORKOUT: Readonly<WorkoutConfig> = Object.freeze({
   preWorkoutTime: 10,
+  getReadyTime: DEFAULT_GET_READY_TIME,
   beepSound: true,
   blocks: [{ ...DEFAULT_BLOCK }]
 });
@@ -152,10 +154,14 @@ export function validateWorkoutConfig(config: unknown): WorkoutValidationResult 
   }
 
   const record = config as Record<string, unknown>;
-  const { preWorkoutTime, beepSound, blocks } = record;
+  const { preWorkoutTime, getReadyTime, beepSound, blocks } = record;
 
   if (!isIntInRange(preWorkoutTime, 0, 86400)) {
     errors.push('preWorkoutTime must be an integer between 0 and 86400');
+  }
+  const normalizedGetReadyTime = getReadyTime === undefined ? DEFAULT_GET_READY_TIME : getReadyTime;
+  if (!isIntInRange(normalizedGetReadyTime, 0, 86400)) {
+    errors.push('getReadyTime must be an integer between 0 and 86400');
   }
   if (typeof beepSound !== 'boolean') {
     errors.push('beepSound must be a boolean');
@@ -184,6 +190,7 @@ export function validateWorkoutConfig(config: unknown): WorkoutValidationResult 
     errors: [],
     normalized: {
       preWorkoutTime: preWorkoutTime as number,
+      getReadyTime: normalizedGetReadyTime as number,
       beepSound: beepSound as boolean,
       blocks: normalizedBlocks
     }
@@ -196,6 +203,7 @@ function createDefaultStore(): WorkoutStore {
     workouts: {
       [DEFAULT_WORKOUT_NAME]: {
         preWorkoutTime: DEFAULT_WORKOUT.preWorkoutTime,
+        getReadyTime: DEFAULT_WORKOUT.getReadyTime,
         beepSound: DEFAULT_WORKOUT.beepSound,
         blocks: [{ ...DEFAULT_BLOCK }]
       }
@@ -208,6 +216,7 @@ function migrateLegacyFlatWorkout(raw: Record<string, unknown>): WorkoutConfig {
     preWorkoutTime: isIntInRange(raw.preWorkoutTime, 0, 86400)
       ? raw.preWorkoutTime
       : DEFAULT_WORKOUT.preWorkoutTime,
+    getReadyTime: DEFAULT_GET_READY_TIME,
     beepSound: typeof raw.beepSound === 'boolean' ? raw.beepSound : DEFAULT_WORKOUT.beepSound,
     blocks: [
       {

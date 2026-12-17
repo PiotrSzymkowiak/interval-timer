@@ -12,7 +12,7 @@ function bootstrap(): void {
   const engine = new TimerEngine({
     onUpdate: (snapshot) => ui.renderSnapshot(snapshot),
     onPhaseStart: (phase) => {
-      if (phase !== 'Pre-workout') {
+      if (phase !== 'Pre-workout' && phase !== 'Get Ready') {
         sound.playGong();
       }
     },
@@ -69,6 +69,11 @@ function bootstrap(): void {
 
   ui.preWorkoutInput.addEventListener('input', () => {
     ui.clampInput(ui.preWorkoutInput, 0);
+    refreshIdlePreview();
+  });
+
+  ui.getReadyInput.addEventListener('input', () => {
+    ui.clampInput(ui.getReadyInput, 0);
     refreshIdlePreview();
   });
 

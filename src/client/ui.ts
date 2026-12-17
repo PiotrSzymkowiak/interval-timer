@@ -53,6 +53,7 @@ export class TimerUI {
   readonly saveStatus = getElement<HTMLElement>('saveStatus');
 
   readonly preWorkoutInput = getElement<HTMLInputElement>('preWorkout');
+  readonly getReadyInput = getElement<HTMLInputElement>('getReady');
   readonly beepSoundCheckbox = getElement<HTMLInputElement>('beepSound');
   readonly blocksContainer = getElement<HTMLElement>('blocksContainer');
   readonly addBlockBtn = getElement<HTMLButtonElement>('addBlockBtn');
@@ -111,6 +112,7 @@ export class TimerUI {
 
     return {
       preWorkoutTime: Math.max(0, parseInt(this.preWorkoutInput.value, 10) || 0),
+      getReadyTime: Math.max(0, parseInt(this.getReadyInput.value, 10) || 0),
       beepSound: Boolean(this.beepSoundCheckbox.checked),
       blocks
     };
@@ -119,6 +121,8 @@ export class TimerUI {
   hasValidFormValues(): boolean {
     const pre = parseInt(this.preWorkoutInput.value, 10);
     if (Number.isNaN(pre) || pre < 0) return false;
+    const getReady = parseInt(this.getReadyInput.value, 10);
+    if (Number.isNaN(getReady) || getReady < 0) return false;
     if (this.blocks.length === 0) return false;
 
     for (let i = 0; i < this.blocks.length; i++) {
@@ -143,6 +147,7 @@ export class TimerUI {
 
   applyWorkoutToForm(config: WorkoutConfig): void {
     this.preWorkoutInput.value = String(config.preWorkoutTime);
+    this.getReadyInput.value = String(config.getReadyTime);
     this.beepSoundCheckbox.checked = Boolean(config.beepSound);
     this.blocks =
       config.blocks.length > 0
@@ -493,6 +498,7 @@ export class TimerUI {
 
   private setSettingsDisabled(disabled: boolean, reRenderBlocks: boolean): void {
     this.preWorkoutInput.disabled = disabled;
+    this.getReadyInput.disabled = disabled;
     this.workoutSelect.disabled = disabled;
     this.workoutNameInput.disabled = disabled;
     this.saveWorkoutBtn.disabled = disabled;

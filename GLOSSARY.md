@@ -17,12 +17,16 @@ A recovery period between two **Blocks**, configured as either timed (counts dow
 _Avoid_: Long rest, intermission, pause, transition
 
 **Phase**:
-The single active period currently running or waiting on screen: **Pre-workout**, **Work**, **Rest**, or **Break**.
+The single active period currently running or waiting on screen: **Pre-workout**, **Get Ready**, **Work**, **Rest**, or **Break**.
 _Avoid_: State, step, mode
 
 **Pre-workout**:
 An optional countdown before the first **Block** of a **Workout** begins.
 _Avoid_: Warmup, prep time
+
+**Get Ready**:
+An optional countdown before the next **Block** begins when the user continues from a manual **Break** or skips a timed **Break**.
+_Avoid_: Post-break prep, pre-block, lead-in
 
 **Work**:
 An active exercise interval within a **Repetition** of a **Block**.
